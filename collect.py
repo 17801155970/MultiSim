@@ -1,0 +1,38 @@
+"""Run from the CANN shell after building probe. No credentials needed."""
+import re
+import time
+import subprocess
+from pathlib import Path
+
+
+def idle(s, dev):
+    row = rf'\|\s*{dev}\s*\|\s*Ascend950PR\s*\|\s*OK\s*\|[^\n]*\n\|\s*\|\s*[\w:.]+\s*\|\s*0\s*\|'
+    pid = rf'\|\s*{dev}\s*\|\s*\d+\s*\|'
+    return (bool(re.search(row,s)) and not re.search(pid,s)
+            and f'No running processes found in NPU {dev}' in s)
+
+
+def sample():
+    s = subprocess.check_output(['npu-smi','info'], text=True, timeout=60)
+    safe = {d for d in (1,2) if idle(s,d)}
+    print('idle:',sorted(safe),flush=True)
+    return safe
+
+
+if __name__=='__main__':
+    safe = sample()
+    if safe:
+        time.sleep(5)
+        safe &= sample()
+    if not safe:
+        raise SystemExit('no confirmed idle device')
+    dev = min(safe)
+    status = subprocess.check_output(['npu-smi','info','-t','board','-i',str(dev)],text=True,timeout=60)
+    if not re.search(r'NPU Name\s*:\s*9579\b',status) or dev not in sample():
+        raise SystemExit('SKU mismatch or device busy')
+    print('running on',dev,flush=True)
+    tmp = Path('samples.partial')
+    with tmp.open('w') as f:
+        subprocess.run(['./probe',str(dev)],stdout=f,check=True,timeout=300)
+    tmp.replace('measured.csv')
+    print('validated output on',dev)

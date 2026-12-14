@@ -1,0 +1,30 @@
+{
+  "groups": 28,
+  "lanes": 2,
+  "mhz": 1650,
+  "vector_bytes": 256,
+  "ub_kib": 248,
+  "l2_mib": 128,
+  "hbm_GBs": 1600,
+  "group_write_GBs": 211,
+  "group_read_GBs": 165,
+  "columns": 7,
+  "ports": [
+    0,
+    3,
+    6,
+    10,
+    17,
+    21,
+    24,
+    27
+  ],
+  "link_GBs": 256,
+  "port_GBs": 900,
+  "hop_ns": 2,
+  "burst": 4096,
+  "dma_ns": 65,
+  "barrier_ns": 20,
+  "launch_ns": 2000,
+  "cycles_per_repeat": 2
+}
