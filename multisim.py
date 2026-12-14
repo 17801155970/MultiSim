@@ -1,5 +1,6 @@
 """Deterministic nanosecond event model. GB/s = bytes/ns."""
 import csv
+import math
 import json
 import heapq
 import time
@@ -99,9 +100,10 @@ class Fabric:
             stage = 0
         chunks = (2*TILE//c['burst'], (1 if kind=='binary' else 2)*TILE//c['burst'])
         self.stats['compute_ns_per_lane'] += compute*tiles
+        dma = c.get('cube_dma_ns', c['dma_ns']) if self.cube else c['dma_ns']
         done = [0.0]*n
         for lane in range(n):
-            self.post(at+c['launch_ns']+c['dma_ns'], lane, 0, 0)
+            self.post(at+c['launch_ns']+dma, lane, 0, 0)
         while self.events:
             now, _, lane, phase, i = heapq.heappop(self.events)
             write = phase % 2
@@ -112,9 +114,39 @@ class Fabric:
             if i+1 < chunks[write]:
                 self.post(end, lane, phase, i+1)
             elif phase+1 < tiles*2:
-                delay = c['barrier_ns'] + c['dma_ns'] + (0 if write else compute+stage)
+                delay = c['barrier_ns'] + dma + (0 if write else compute+stage)
                 self.post(done[lane]+delay, lane, phase+1, 0)
-        return max(done)+c['barrier_ns']
+        finish = max(done)+c['barrier_ns']
+        if 'fanout_scale' not in c:
+            return finish
+        # Residual completion cost after explicit mesh arbitration. This models
+        # the device-visible tail, not extra traffic or a physical hop delay.
+        prefix = 'cube' if self.cube else 'vector'
+        tail = c[prefix+'_fanout_ns'] * (-math.expm1(-(n-1)/c['fanout_scale']))
+        if not self.cube:
+            tail += c['vector_lane_ns']*(n-1)
+            tail += c.get('vector_launch_tail_ns',0)*(-math.expm1(-(n-1)/2))/tiles
+        exposed = 0
+        if self.miss:
+            exposed = c[prefix+'_exposed_ns']
+            if not self.cube:
+                # Hide some memory latency behind bandwidth-limited service.
+                pressure = n * 3*TILE/(c['hbm_GBs']*1000)
+                exposed /= 1+(pressure/2.5)**3
+        self.stats['completion_ns'] += tiles*tail
+        self.stats['exposed_ns'] += tiles*exposed
+        return finish + tiles*(tail+exposed)
+
+
+def miss_weight(c, footprint, cube=False):
+    capacity = c['l2_mib']*2**20
+    if 'half_miss_ratio' not in c or not capacity:
+        return float(footprint >= capacity)
+    # Mixture of resident and streaming service envelopes, not a hardware counter.
+    prefix = 'cube' if cube else 'vector'
+    center = c.get(prefix+'_half_miss_ratio',c['half_miss_ratio'])
+    power = c.get(prefix+'_residency_exponent',c['residency_exponent'])
+    return 1/(1+(capacity*center/footprint)**power)
 
 
 def simulate(c, cores, tiles, hot, op, rounds):
@@ -129,16 +161,23 @@ def simulate(c, cores, tiles, hot, op, rounds):
     footprint = cores*(1 if hot else tiles)*TILE*(4 if op=='chain' else 3)
     if cube:
         footprint = cores*(1 if hot else tiles)*TILE*(6 if op=='mm_add' else 4)
-    f = Fabric(c, footprint >= c['l2_mib']*2**20)
-    if cube:
-        end = f.kernel(0, cores, tiles, rounds, 'cube')
-        if op=='mm_add':
-            end = f.kernel(end, cores, tiles, 1, 'twice')
-        return dict(us=end/1000, **f.stats)
-    end = f.kernel(0, cores, tiles, rounds)
-    if op == 'chain':
-        end = f.kernel(end, cores, tiles, 1)
-    return dict(us=end/1000, **f.stats)
+    weight = miss_weight(c,footprint,cube)
+    result = defaultdict(float)
+    for miss,prob in ((False,1-weight),(True,weight)):
+        if not prob:
+            continue
+        f = Fabric(c,miss)
+        end = f.kernel(0, cores, tiles, rounds, 'cube' if cube else 'binary')
+        if op in ('mm_add','chain'):
+            end = f.kernel(end, cores, tiles, 1, 'twice' if cube else 'binary')
+        result['us'] += prob*end/1000
+        for k,v in f.stats.items():
+            if k in ('bytes','byte_hops'):
+                # Both service regimes execute the same transfers and routes.
+                result[k] = int(v)
+            else:
+                result[k] += prob*v
+    return dict(result, miss_weight=weight)
 
 
 def suite():
@@ -160,7 +199,7 @@ def cube_suite():
 
 def run(cfg, output):
     t = time.perf_counter()
-    fields = KEY + ['us','bytes','hbm_bytes','byte_hops','compute_ns_per_lane',
+    fields = KEY + ['us','miss_weight','completion_ns','exposed_ns','bytes','hbm_bytes','byte_hops','compute_ns_per_lane',
                     'l1_l0_ns_per_lane','group_wait_ns','port_wait_ns','link_wait_ns','mem_wait_ns']
     with open(output,'w',newline='') as out:
         w = csv.DictWriter(out,fields,restval=0)

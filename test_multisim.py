@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
     def test_flow(self):
         r = simulate(C,8,2,1,'add',1)
         self.assertEqual(r['bytes'], 8*2*3*TILE)
-        self.assertNotIn('hbm_bytes',r)
+        self.assertLess(r.get('hbm_bytes',0),1)
         self.assertGreater(r['group_wait_ns'],0)
         self.assertGreater(r['byte_hops'],0)
 
@@ -30,8 +30,8 @@ class Tests(unittest.TestCase):
     def test_chain(self):
         a = simulate(C,8,3,1,'mul',1)
         b = simulate(C,8,3,1,'chain',1)
-        self.assertAlmostEqual(b['us'],2*a['us'])
-        self.assertEqual(b['bytes'],2*a['bytes'])
+        self.assertAlmostEqual(b['us'],2*a['us'],places=5)
+        self.assertAlmostEqual(b['bytes'],2*a['bytes'],places=4)
 
     def test_delta(self):
         def run(r):
@@ -64,10 +64,10 @@ class Tests(unittest.TestCase):
     def test_cube(self):
         a = simulate(C,28,64,0,'mm',1)
         self.assertEqual(a['bytes'],28*64*128*1024)
-        self.assertEqual(a['hbm_bytes'],a['bytes'])
+        self.assertAlmostEqual(a['hbm_bytes']/a['bytes'],a['miss_weight'])
         self.assertGreater(a['l1_l0_ns_per_lane'],0)
         b = simulate(C,28,64,0,'mm_add',1)
-        self.assertEqual(b['bytes'],a['bytes']*2)
+        self.assertAlmostEqual(b['bytes'],a['bytes']*2,places=4)
         self.assertGreater(b['us'],a['us'])
         with self.assertRaises(ValueError):
             simulate(C,29,64,0,'mm',1)
@@ -78,3 +78,24 @@ class Tests(unittest.TestCase):
         def run(r):
             return simulate(C,1,2,1,'mm',r)['us']
         self.assertAlmostEqual((run(17)-run(1))/32,537/1650+0.02)
+
+    def test_residency_curve(self):
+        from multisim import miss_weight
+        for cube in (True,False):
+            weights = [miss_weight(C,m*2**20,cube) for m in (1,64,127,128,129,256)]
+            self.assertTrue(all(x<y for x,y in zip(weights,weights[1:])))
+            self.assertLess(weights[4]-weights[2],0.03)
+            self.assertEqual(miss_weight(dict(C,l2_mib=0),10,cube),1)
+
+    def test_old_config(self):
+        old = json.loads(Path('v1/pr9579.json').read_text())
+        self.assertAlmostEqual(simulate(old,1,64,1,'mm',1)['us'],106.57806430406117)
+
+    def test_validation_pairs(self):
+        from validate import grid, differences
+        for arch,count in [('AIC',14),('AIV',20)]:
+            cases = list(grid(arch,True))
+            self.assertEqual(len(cases),count)
+            d = dict(differences(arch,{k:1 for k in cases}))
+            self.assertEqual(sum(k[0]=='NoC' for k in d),count//2-1)
+            self.assertTrue(all(v==0 for k,v in d.items() if k[0] in ('Storage','NoC')))

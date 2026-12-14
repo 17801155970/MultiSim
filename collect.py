@@ -22,7 +22,7 @@ def sample():
 if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('target', choices=['probe','cube'], nargs='?', default='probe')
+    parser.add_argument('target', choices=['probe','cube','sweep_v','sweep_c','blind_v','blind_c'], nargs='?', default='probe')
     target = parser.parse_args().target
     safe = sample()
     if safe:
@@ -35,8 +35,8 @@ if __name__=='__main__':
     if not re.search(r'NPU Name\s*:\s*9579\b',status) or dev not in sample():
         raise SystemExit('SKU mismatch or device busy')
     print('running on',dev,flush=True)
-    tmp = Path('samples.partial')
+    tmp = Path(target+'.partial')
     with tmp.open('w') as f:
         subprocess.run(['./'+target,str(dev)],stdout=f,check=True,timeout=300)
-    tmp.replace('cube_measured.csv' if target=='cube' else 'measured.csv')
+    tmp.replace('measured.csv' if target=='probe' else target+'_measured.csv')
     print('validated output on',dev)

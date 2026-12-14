@@ -87,15 +87,37 @@ strong{color:#a4511e}img{width:100%;min-width:650px}summary{cursor:pointer}</sty
 <h1>AIC 与 AIV 的分层时延验证</h1><strong>'''+status+'''</strong>
 <section><img src="architecture.svg" alt="核、片上网络和共享存储的请求与回传路径">
 <p>AIC 按 128³ 执行 64 块 FP16 矩阵乘，FP32 累加，mm_add 由同等数量的 AIV 对结果执行 C+C。纯向量测试中，每个向量核处理 128 个 32 KiB 分块。每块读取两份 FP32 数据，计算后写回一份。chain 依次执行 Add 和 Mul，中间结果经过全局地址空间。端到端计时覆盖设备流内两个核函数，不含主机数据传输。</p></section>
-<p>950PR 9579 · 2 卡 · 2026-12-14。向量侧参数和容量边界使用本批数据校准，误差为样本内结果。AIC 与 AIV 通过 GM 串行交接。详见 README 和 baseline 目录。</p><p>下表时间单位均为 µs。误差为（预测 − 实测）/ 实测。实测差值非正时保留原值并排除出 MAPE。并发差分包含 L2、DMA、同步与调度影响，不能单独验证物理 NoC。网格布局、端口和链路带宽是假设。</p>'''
-    overview = '<section><h2>各层平均绝对百分比误差</h2><table><tr><th>路径</th><th>核差分</th><th>NoC 代理</th><th>存储差分</th><th>SoC</th><th>端到端</th></tr>'
+<p>950PR 9579 · 2 卡 · 2026-12-14。原用例与开发集用于校准，独立验证采用 AIC 48 块和 AIV 96 块，误差为样本内结果。AIC 与 AIV 通过 GM 串行交接。下方逐项表为原 49 组，独立逐项数据见 blind_deltas.csv。</p><p>下表时间单位均为 µs。误差为（预测 − 实测）/ 实测。实测差值非正时保留原值并排除出 MAPE。并发差分包含 L2、DMA、同步与调度影响，不能单独验证物理 NoC。网格布局、端口和链路带宽是假设。</p>'''
+    validation = ''
+    for prefix,title in [('blind','独立验证 · 34 组新负载'),('sweep','开发集 · 52 组扩展负载')]:
+        src = Path(prefix+'_validation.csv')
+        if not src.exists():
+            continue
+        validation += f'<section><h2>{title}</h2><table><tr><th>指标</th><th>样本对</th><th>旧 MAE</th><th>新 MAE</th><th>旧 WAPE</th><th>新 WAPE</th><th>旧 MAPE</th><th>新 MAPE</th></tr>'
+        names = dict(NoC='热地址并发差',Storage='扫描 − 复用',Hot='复用总时延',Scan='扫描总时延')
+        with src.open(newline='') as f:
+            for r in csv.DictReader(f):
+                label = r['arch']+' '+names[r['metric']]
+                if r['scope']=='capacity':
+                    label += ' ≥128 MiB'
+                validation += f'<tr><td>{label}</td><td>{r["positive"]} / {r["n"]}</td>'
+                for col in ('MAE_us','WAPE','MAPE'):
+                    for variant in ('old','new'):
+                        v = float(r[variant+'_'+col])
+                        suffix = ' µs' if col=='MAE_us' else '%'
+                        validation += f'<td>{v:.2f}{suffix}</td>'
+                validation += '</tr>'
+        validation += '</table><p>样本对为正差值数 / 全部对数。MAE 为绝对误差均值，WAPE 为绝对误差之和除以实测绝对值之和，两者保留全部差值。MAPE 仅统计实测为正的项。容量行是子集。</p></section>'
+    if Path('blind_validation.csv').exists():
+        validation = '<section><h2>仍需关注的误差</h2><p>22 和 26 AIC 扫描工作集分别为 132、156 MiB。扫描减复用的实测差为 21.87、37.54 µs，仿真为 30.80、47.09 µs。26 核这一项比旧版差。开发集 52 AIV × 128 块复用的两次中位数为 242.24 和 144.24 µs，保留首轮数据。</p></section>' + validation
+    overview = '<section><h2>原 49 组校准集 · 平均绝对百分比误差</h2><table><tr><th>路径</th><th>核差分</th><th>NoC 代理</th><th>存储差分</th><th>SoC</th><th>端到端</th></tr>'
     for arch in ('AIC','AIV'):
         overview += f'<tr><td>{arch}</td>'
         for key in ('核 ·','NoC','存储','SoC','端到端'):
             values = [abs(e) for a,_,_,_,e in rows if (('AIC' in a)==(arch=='AIC')) and key in a and e is not None]
             overview += f'<td>{mean(values):.2f}%</td>' if values else '<td>—</td>'
         overview += '</tr>'
-    html = html.replace('<section><img',overview+'</table></section><section><img')
+    html = html.replace('<section><img',validation+overview+'</table></section><section><img')
     for layer in sorted(set(row[0] for row in rows),key=lambda v:('AIC' not in v,v)):
         group = [r for r in rows if r[0]==layer]
         errors = [abs(r[-1]) for r in group if r[-1] is not None]
