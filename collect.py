@@ -22,7 +22,7 @@ def sample():
 if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('target', choices=['probe','cube','sweep_v','sweep_c','blind_v','blind_c','extended','check_grid'], nargs='?', default='probe')
+    parser.add_argument('target', choices=['probe','cube','sweep_v','sweep_c','blind_v','blind_c','extended','check_grid','cv_dev','cv_test'], nargs='?', default='probe')
     target = parser.parse_args().target
     safe = sample()
     if safe:

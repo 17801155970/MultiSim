@@ -121,7 +121,7 @@ class Features(unittest.TestCase):
             shutil.copy(ROOT/'prediction.csv','.')
             runpy.run_path(str(ROOT/'report.py'),run_name='__main__')
             self.assertIn('仅仿真',Path('report.html').read_text(encoding='utf8'))
-            for name in ('cube_measured','measured','blind_validation','sweep_validation','extended_results','check_grid_results'):
+            for name in ('cube_measured','measured','blind_validation','sweep_validation','extended_results','check_grid_results','cv_test_results'):
                 shutil.copy(ROOT/(name+'.csv'),'.')
             runpy.run_path(str(ROOT/'report.py'),run_name='__main__')
             self.assertIn('独立验证',Path('report.html').read_text(encoding='utf8'))
@@ -192,3 +192,40 @@ class Features(unittest.TestCase):
             self.assertGreater(a['port_wait_ns'],b['port_wait_ns'])
             self.assertGreater(a['us'],b['us'])
             self.assertAlmostEqual(a['bytes'],b['bytes'])
+
+    def test_cv_calibration(self):
+        import cvbench as cv
+        dev = report.read('cv_dev_measured.csv',True,cv.cases)
+        self.assertEqual(dict(cv.fit(cv.load_paths('cv_dev'),dev,C)),C['cv_service'])
+        self.assertFalse(set(cv.cases()).intersection(cv.cases(True)))
+        self.assertEqual(len(set(cv.cases(True))),96)
+        self.assertEqual(ex.service(C,'parallel',128*2**20*1.36,True),(0.5,4000))
+        self.assertEqual(ex.service(dict(C,l2_mib=0),'serial',4096,True)[0],1)
+
+    def test_cv_endpoints(self):
+        import cvbench as cv
+        old = json.loads(Path('v1/pre_cv_pr9579.json').read_text())
+        n,t=3,2
+        key=cv.endpoints(C,n,t)
+        measured={(2*n if op=='contiguous' else n,t,0,op,1):3 for op in ('contiguous','bmm128','parallel','serial')}
+        result = next(cv.compare([key],measured,C))
+        for op,label in [('contiguous','vec'),('bmm128','cube'),('serial','serial'),('parallel','parallel')]:
+            for cfg,version in [(old,'old'),(C,'new')]:
+                pred=ex.predict(cfg,2*n if label=='vec' else n,t,op)
+                self.assertAlmostEqual(result[label+'_'+version],pred['us'])
+        self.assertEqual(len(list(cv.summary([result]))),5)
+
+    def test_cv_commands(self):
+        import cvbench as cv
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp,chdir(tmp),redirect_stdout(io.StringIO()):
+            for name in ['pr9579.json','cv_test_measured.csv','cv_dev_measured.csv','cv_dev_paths.csv']:
+                shutil.copy(ROOT/name,'.')
+            with patch.object(sys,'argv',['cvbench.py','--reuse']):
+                runpy.run_path(str(ROOT/'cvbench.py'),run_name='__main__')
+            with patch.object(sys,'argv',['cvbench.py','--test']),patch('extended.schedule',return_value=50000):
+                runpy.run_path(str(ROOT/'cvbench.py'),run_name='__main__')
+            self.assertTrue(Path('cv_test_summary.csv').exists())
+            Path('cv_test_paths.csv').write_text('groups,tiles')
+            with self.assertRaises(ValueError):
+                cv.evaluate(True)

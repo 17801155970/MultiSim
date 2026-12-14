@@ -119,8 +119,18 @@ def schedule(streams,start=0):
     return max(s.finish() for s in streams)
 
 
+def service(c,op,footprint,cube):
+    """Effective service mixture, not an estimate of physical cache capacity."""
+    fit = c.get('cv_service',{}).get(op)
+    if fit is None:
+        return miss_weight(c,footprint,cube),0
+    ratio = c['l2_mib']*2**20*fit['center']/footprint
+    return 1/(1+ratio**fit['power']),fit['resident_ns']
+
+
 def predict(c,n,tiles,op):
-    if op not in OPS or not 1<=n<=c['groups'] or tiles<1:
+    limit = c['groups']*(c['lanes'] if op in VEC else 1)
+    if op not in OPS or not 1<=n<=limit or tiles<1:
         raise ValueError('invalid workload')
     pair = op in ('serial','parallel')
     jobs = [(n,'bmm128'),(2*n,'contiguous')] if pair else [(n,op)]
@@ -129,7 +139,7 @@ def predict(c,n,tiles,op):
     total = defaultdict(float)
     for miss in (False,True):
         streams = [Stream(c,miss,count,tiles,name) for count,name in jobs]
-        w = miss_weight(c,sum(s.footprint for s in streams),streams[0].cube)
+        w,resident = service(c,op,sum(s.footprint for s in streams),streams[0].cube)
         prob = w if miss else 1-w
         if not prob:
             continue
@@ -139,7 +149,7 @@ def predict(c,n,tiles,op):
             end = schedule(streams)
         if op=='parallel':
             end += c.get('stream_event_ns',0)
-        total['us'] += end*prob/1000
+        total['us'] += (end + (0 if miss else resident))*prob/1000
         for s in streams:
             for key,v in s.stats.items():
                 total[key] += prob*v

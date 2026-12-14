@@ -60,5 +60,22 @@
     "swiglu": 4.7
   },
   "cube_issue_floor_ns": 600,
-  "stream_event_ns": 4000
+  "stream_event_ns": 4000,
+  "cv_service": {
+    "serial": {
+      "center": 1.18,
+      "power": 5,
+      "resident_ns": 2000
+    },
+    "parallel": {
+      "center": 1.36,
+      "power": 5,
+      "resident_ns": 4000
+    },
+    "contiguous": {
+      "center": 1.22,
+      "power": 6,
+      "resident_ns": 2000
+    }
+  }
 }

@@ -119,15 +119,32 @@ strong{color:#a4511e}img{width:100%;min-width:650px}summary{cursor:pointer}</sty
             with open(file,newline='') as f:
                 samples = list(csv.DictReader(f))
             stats.append({op:mean(abs(float(r['error_pct'])) for r in samples if r['op']==op) for op in OPS})
-        extras = '<section><h2>新增 102 组 · 17 种设备场景</h2>'
-        extras += '<p>两套核数和分块数分别用于调参与独立验证。并发为双流独立任务，计时包含事件等待。表内数值为三个核数的 MAPE。</p>'
-        extras += '<table><tr><th>负载</th><th>开发集 · 32 块</th><th>验证集 · 24 块</th><th>验证集误差分布</th></tr>'
+        extras = '<section><h2>17 种设备场景 · 历史回归</h2>'
+        extras += '<p>两套历史负载用当前参数复算。部分核数与新开发集重复。并发为双流独立任务，计时包含事件等待。表内数值为三个核数的 MAPE。</p>'
+        extras += '<table><tr><th>负载</th><th>开发集 · 32 块</th><th>回归集 · 24 块</th><th>回归误差分布</th></tr>'
         for op in OPS:
             a,b = [v[op] for v in stats]
             color = '#ae531b' if b>=10 else '#16796e'
             extras += f'<tr><td>{op}</td><td>{a:.2f}%</td><td>{b:.2f}%</td><td><div style="height:9px;background:{color};width:{100*b/max(stats[1].values()):.1f}%"></div></td></tr>'
         extras += f'<tr><th>全部</th><th>{mean(stats[0].values()):.2f}%</th><th>{mean(stats[1].values()):.2f}%</th><th></th></tr></table></section>'
-    validation = extras+validation
+    cv = ''
+    if Path('cv_test_results.csv').exists():
+        with open('cv_test_results.csv', newline='') as f:
+            pairs = list(csv.DictReader(f))
+        from cvbench import summary
+        numeric = [{k:float(v) for k,v in r.items()} for r in pairs]
+        scores = list(summary(numeric))
+        labels = ['AIC 矩阵乘','AIV 连续 Add','同流串行','双流并发','串行 / 并发加速比']
+        cv = '<section><h2>双流专项 · 独立验证</h2><p>四种执行方式 × 24 组核数和分块数组合。AIV 核数为 AIC 的两倍。两条流处理独立任务，计时含启动和汇合事件。</p>'
+        cv += '<table><tr><th>指标</th><th>旧 MAPE</th><th>新 MAPE</th><th>新最大误差</th></tr>'
+        for label,r in zip(labels,scores):
+            cv += f'<tr><td>{label}</td><td>{r["old_MAPE"]:.2f}%</td><td>{r["new_MAPE"]:.2f}%</td><td>{r["new_max_APE"]:.2f}%</td></tr>'
+        cv += '</table><details><summary>逐组双流耗时 · µs</summary><table><tr><th>AIC / AIV × 块</th><th>工作集 MiB</th><th>实测</th><th>旧预测</th><th>新预测</th><th>有符号误差</th></tr>'
+        for r in sorted(numeric,key=lambda x:x['mib']):
+            y,a,b = [r['parallel_'+k] for k in ('real','old','new')]
+            cv += f'<tr><td>{r["aic"]:g} / {r["aiv"]:g} × {r["tiles"]:g}</td><td>{r["mib"]:g}</td><td>{y:.2f}</td><td>{a:.2f}</td><td>{b:.2f}</td><td>{100*(b/y-1):+.2f}%</td></tr>'
+        cv += '</table></details></section>'
+    validation = cv+extras+validation
     overview = '<section><h2>原 49 组校准集 · 平均绝对百分比误差</h2><table><tr><th>路径</th><th>核差分</th><th>NoC 代理</th><th>存储差分</th><th>SoC</th><th>端到端</th></tr>'
     for arch in ('AIC','AIV'):
         overview += f'<tr><td>{arch}</td>'
