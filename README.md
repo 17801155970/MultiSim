@@ -1,8 +1,14 @@
 # MultiSim · Ascend 950PR 9579
 
-支持 AIC 矩阵乘、AIV 向量算子和 AIC → AIV 串行执行。Python 标准库实现确定性离散事件仿真，Ascend C 探针独立采样。入口为 [分层报告](report.html)、[逐项误差](errors.csv) 和 [原始预测](prediction.csv)。下载后用浏览器打开 HTML，保留同目录的 SVG。
+支持 AIC 矩阵乘、AIV 向量算子和 AIC → AIV 串行执行、双流并发。Python 标准库实现确定性离散事件仿真，Ascend C 探针独立采样。入口为 [分层报告](report.html)、[逐项误差](errors.csv) 和 [原始预测](prediction.csv)。下载后用浏览器打开 HTML，保留同目录的 SVG。
 
 ![模型架构](architecture.svg)
+
+## 新增设备测试和功能覆盖
+
+[完整覆盖清单和复现命令](COVERAGE.md) · [开发集](extended_results.csv) · [新增独立验证](check_grid_results.csv) · [CPU 计算图检查](graph_checks.csv)
+
+新增 102 组实测，累计 237 组配置。新增独立验证的 51 组整体 MAPE 为 6.12%，双流子集为 20.18%。下文的 49/52/34 组是此前版本的专项数据，单独保留以便回归。
 
 ## 950PR 9579 分层误差优化 · 2026-12-14
 
@@ -59,7 +65,7 @@ python validate.py --blind
 python report.py
 ```
 
-49 个用例的本机单次运行记录为 约 82 秒（并行运行验证时）。仿真时间受分片和用例数影响。纯向量单算子触发 3 × 分块数 × 核数 × (32768 / burst) 次分片服务，chain 翻倍。修改配置做对照时保留原始 prediction.csv，使用 --output 指定独立结果。
+49 个用例本地复跑耗时 23.68 秒，预测文件与优化前 SHA-256 一致。仿真时间受分片和用例数影响。纯向量单算子触发 3 × 分块数 × 核数 × (32768 / burst) 次分片服务，chain 翻倍。修改配置做对照时保留原始 prediction.csv，使用 --output 指定独立结果。
 
 ## 模型如何工作
 
@@ -77,7 +83,7 @@ python report.py
 | [wse-sim](https://github.com/17801155970/wse-sim/tree/wse-sim_noHBM_vs_950DT) 734f11f 的 fixed_ep64/mesh.py | 借鉴确定性 XY 路由，网格尺寸独立设置 |
 | [VfSimulator](https://github.com/17801155970/VfSimulator/tree/wch/VfSimulator-refactor) a92f21f | 参考核内时序边界。当前自行实现向量重复和屏障成本，未链接外部模拟器 |
 
-pr9579.json 中的网格、端口、链路、跳延迟、发射、DMA、分片、屏障和重复周期均为待标定假设。未确认芯片物理拓扑。暂不支持并发混合核、任意计算图、多卡互联和指令级执行。可单独修改 link_GBs、hbm_GBs、l2_mib 做敏感性分析。
+pr9579.json 中的网格、端口、链路、跳延迟、发射、DMA、分片、屏障和重复周期均为待标定假设。未确认芯片物理拓扑。目前双流仅覆盖独立 BMM 和 Add，暂不支持核内融合混合流水、任意计算图、多卡互联和指令级执行。可单独修改 link_GBs、hbm_GBs、l2_mib 做敏感性分析。
 
 ## 设备采样
 

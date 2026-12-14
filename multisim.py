@@ -45,7 +45,9 @@ class Fabric:
         port = c['ports'][index % len(c['ports'])]
         edges = route(group, port, c['columns']) if write else route(port, group, c['columns'])
         rate = self.group_bw[write]
-        resources = [('group', group, write), ('port', port)]
+        # Cube Fixpipe and vector MTE3 have distinct egress interfaces.
+        resources = [('group', group, write, self.cube) if write else ('group',group,write),
+                     ('port', port)]
         rate = min(rate, c['port_GBs'], self.lane_bw[write])
         if edges:
             resources.extend(edges)
@@ -149,14 +151,17 @@ def miss_weight(c, footprint, cube=False):
     return 1/(1+(capacity*center/footprint)**power)
 
 
-def simulate(c, cores, tiles, hot, op, rounds):
+def simulate(c, cores, tiles, hot, op, rounds, *, _cache=None):
     cube = op in ('mm','mm_add')
     limit = c['groups'] if cube else c['groups']*c['lanes']
     if not (1 <= cores <= limit and tiles > 0 and rounds > 0
             and op in ('add','mul','chain','mm','mm_add') and hot in (0,1)
             and (op in ('add','mm') or rounds==1)):
         raise ValueError('unsupported workload')
-    if 3*TILE > c['ub_kib']*1024 or TILE % c['burst'] or not c['ports']:
+    if (not cube and 3*TILE > c['ub_kib']*1024 or c['burst']<=0 or
+            TILE % c['burst'] or not c['ports'] or c['columns']<1 or
+            any(not 0<=p<c['groups'] for p in c['ports']) or c['l2_mib']<0 or
+            any(c[k]<=0 for k in ('mhz','vector_bytes','hbm_GBs','link_GBs','port_GBs'))):
         raise ValueError('invalid tile or fabric')
     footprint = cores*(1 if hot else tiles)*TILE*(4 if op=='chain' else 3)
     if cube:
@@ -166,12 +171,21 @@ def simulate(c, cores, tiles, hot, op, rounds):
     for miss,prob in ((False,1-weight),(True,weight)):
         if not prob:
             continue
-        f = Fabric(c,miss)
-        end = f.kernel(0, cores, tiles, rounds, 'cube' if cube else 'binary')
-        if op in ('mm_add','chain'):
-            end = f.kernel(end, cores, tiles, 1, 'twice' if cube else 'binary')
+        # Only the mixture weight depends on hot vs scan. Add and Mul
+        # have identical timing in this model. Cache within one fixed config.
+        key = (miss,cores,tiles,'add' if op=='mul' else op,rounds)
+        if _cache is not None and key in _cache:
+            end,stats = _cache[key]
+        else:
+            f = Fabric(c,miss)
+            end = f.kernel(0, cores, tiles, rounds, 'cube' if cube else 'binary')
+            if op in ('mm_add','chain'):
+                end = f.kernel(end, cores, tiles, 1, 'twice' if cube else 'binary')
+            stats = dict(f.stats)
+            if _cache is not None:
+                _cache[key] = end,stats
         result['us'] += prob*end/1000
-        for k,v in f.stats.items():
+        for k,v in stats.items():
             if k in ('bytes','byte_hops'):
                 # Both service regimes execute the same transfers and routes.
                 result[k] = int(v)
@@ -197,21 +211,32 @@ def cube_suite():
             yield n,64,hot,'mm_add',1
 
 
-def run(cfg, output):
+def run(cfg, output, smoke=False):
     t = time.perf_counter()
     fields = KEY + ['us','miss_weight','completion_ns','exposed_ns','bytes','hbm_bytes','byte_hops','compute_ns_per_lane',
                     'l1_l0_ns_per_lane','group_wait_ns','port_wait_ns','link_wait_ns','mem_wait_ns']
     with open(output,'w',newline='') as out:
         w = csv.DictWriter(out,fields,restval=0)
         w.writeheader()
-        for case in (*suite(), *cube_suite()):
-            w.writerow(dict(zip(KEY,case), **simulate(cfg,*case)))
-    print(f'49 cases in {time.perf_counter()-t:.3f} s')
+        cache = {}
+        cases = (*suite(), *cube_suite())
+        if smoke:
+            cases = [(2,2,0,op,1) for op in ('add','mul','chain','mm','mm_add')]
+        for case in cases:
+            w.writerow(dict(zip(KEY,case), **simulate(cfg,*case,_cache=cache)))
+    print(f'{len(cases)} cases in {time.perf_counter()-t:.3f} s')
 
 
-if __name__ == '__main__':
+def main():
     p = argparse.ArgumentParser()
     p.add_argument('--config',default='pr9579.json')
     p.add_argument('--output',default='prediction.csv')
+    p.add_argument('--smoke',action='store_true',help='run one tiny case per operator')
     a = p.parse_args()
-    run(json.loads(Path(a.config).read_text()),a.output)
+    if a.smoke and a.output=='prediction.csv':
+        a.output='smoke.csv'
+    run(json.loads(Path(a.config).read_text()),a.output,a.smoke)
+
+
+if __name__ == '__main__':
+    main()

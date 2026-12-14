@@ -50,5 +50,15 @@
   "vector_exposed_ns": 330,
   "vector_launch_tail_ns": 3200,
   "cube_residency_exponent": 6,
-  "vector_half_miss_ratio": 0.94
+  "vector_half_miss_ratio": 0.94,
+  "vector_cost": {
+    "exp": 1.3,
+    "sum_broadcast": 2.1,
+    "softmax": 4.2,
+    "rmsnorm": 6,
+    "layernorm": 9.5,
+    "swiglu": 4.7
+  },
+  "cube_issue_floor_ns": 600,
+  "stream_event_ns": 4000
 }

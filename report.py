@@ -12,7 +12,7 @@ def read(path, measured=False, cases=suite):
             k = (int(r['cores']), int(r['tiles']), int(r['hot']), r['op'], int(r['rounds']))
             i = int(r['sample']) if measured else 0
             v = float(r['us'])
-            if not math.isfinite(v) or v<=0 or i in rows[k]:
+            if k not in rows or not math.isfinite(v) or v<=0 or i in rows[k]:
                 raise ValueError(r)
             rows[k][i] = v
     if any(set(d)!=set(range(11 if measured else 1)) for d in rows.values()):
@@ -103,13 +103,31 @@ strong{color:#a4511e}img{width:100%;min-width:650px}summary{cursor:pointer}</sty
                 validation += f'<tr><td>{label}</td><td>{r["positive"]} / {r["n"]}</td>'
                 for col in ('MAE_us','WAPE','MAPE'):
                     for variant in ('old','new'):
-                        v = float(r[variant+'_'+col])
+                        v = r[variant+'_'+col]
                         suffix = ' µs' if col=='MAE_us' else '%'
-                        validation += f'<td>{v:.2f}{suffix}</td>'
+                        validation += f'<td>{float(v):.2f}{suffix}</td>' if v else '<td>—</td>'
                 validation += '</tr>'
         validation += '</table><p>样本对为正差值数 / 全部对数。MAE 为绝对误差均值，WAPE 为绝对误差之和除以实测绝对值之和，两者保留全部差值。MAPE 仅统计实测为正的项。容量行是子集。</p></section>'
     if Path('blind_validation.csv').exists():
         validation = '<section><h2>仍需关注的误差</h2><p>22 和 26 AIC 扫描工作集分别为 132、156 MiB。扫描减复用的实测差为 21.87、37.54 µs，仿真为 30.80、47.09 µs。26 核这一项比旧版差。开发集 52 AIV × 128 块复用的两次中位数为 242.24 和 144.24 µs，保留首轮数据。</p></section>' + validation
+    extras = ''
+    grids = ('extended_results.csv','check_grid_results.csv')
+    if all(Path(name).exists() for name in grids):
+        from extended import OPS
+        stats = []
+        for file in grids:
+            with open(file,newline='') as f:
+                samples = list(csv.DictReader(f))
+            stats.append({op:mean(abs(float(r['error_pct'])) for r in samples if r['op']==op) for op in OPS})
+        extras = '<section><h2>新增 102 组 · 17 种设备场景</h2>'
+        extras += '<p>两套核数和分块数分别用于调参与独立验证。并发为双流独立任务，计时包含事件等待。表内数值为三个核数的 MAPE。</p>'
+        extras += '<table><tr><th>负载</th><th>开发集 · 32 块</th><th>验证集 · 24 块</th><th>验证集误差分布</th></tr>'
+        for op in OPS:
+            a,b = [v[op] for v in stats]
+            color = '#ae531b' if b>=10 else '#16796e'
+            extras += f'<tr><td>{op}</td><td>{a:.2f}%</td><td>{b:.2f}%</td><td><div style="height:9px;background:{color};width:{100*b/max(stats[1].values()):.1f}%"></div></td></tr>'
+        extras += f'<tr><th>全部</th><th>{mean(stats[0].values()):.2f}%</th><th>{mean(stats[1].values()):.2f}%</th><th></th></tr></table></section>'
+    validation = extras+validation
     overview = '<section><h2>原 49 组校准集 · 平均绝对百分比误差</h2><table><tr><th>路径</th><th>核差分</th><th>NoC 代理</th><th>存储差分</th><th>SoC</th><th>端到端</th></tr>'
     for arch in ('AIC','AIV'):
         overview += f'<tr><td>{arch}</td>'

@@ -42,7 +42,7 @@ def summarize(rows):
                 for col in (6,7):
                     err = [abs(r[col]-r[5]) for r in group]
                     pct = [100*e/v for e,v in zip(err,y) if v>0]
-                    scores.extend([mean(err),100*sum(err)/sum(map(abs,y)),mean(pct)])
+                    scores.extend([mean(err),100*sum(err)/sum(map(abs,y)) if any(y) else None,mean(pct) if pct else None])
                 yield arch,metric,scope,len(y),sum(v>0 for v in y),*scores
 
 
@@ -62,7 +62,8 @@ def main(blind=False):
         measured = read(file,True,lambda:grid(arch,blind))
         variants = []
         for cfg in cfgs:
-            pred = {k:simulate(cfg,*k)['us'] for k in grid(arch,blind)}
+            cache = {}
+            pred = {k:simulate(cfg,*k,_cache=cache)['us'] for k in grid(arch,blind)}
             variants.append(pred)
         models.extend((*k,v,variants[0][k],variants[1][k]) for k,v in measured.items())
         old,new = [dict(differences(arch,p)) for p in variants]

@@ -1,3 +1,12 @@
 __pycache__/
 probe
 *.partial
+.cov*
+cube
+extended
+sweep_c
+sweep_v
+blind_c
+blind_v
+check_grid
+smoke.csv

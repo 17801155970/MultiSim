@@ -1,0 +1,194 @@
+import csv
+import io
+import json
+import os
+import runpy
+import tempfile
+import unittest
+from contextlib import redirect_stdout, chdir
+from pathlib import Path
+from unittest.mock import patch
+import sys
+import multisim as ms
+import validate
+import extended as ex
+import report
+from test_multisim import C
+
+ROOT = Path(__file__).resolve().parent
+
+
+class Features(unittest.TestCase):
+    def test_fabric(self):
+        for a in range(28):
+            for b in range(28):
+                edges = ms.route(a,b,7)
+                self.assertEqual(len(edges),abs(a%7-b%7)+abs(a//7-b//7))
+                pos = a
+                for u,v in edges:
+                    self.assertEqual(pos,u)
+                    self.assertTrue(abs(u-v)==7 or abs(u-v)==1 and u//7==v//7)
+                    pos = v
+                self.assertEqual(pos,b)
+        for res in ('link','group','mem','port'):
+            f = ms.Fabric(C,True)
+            f.cube=False
+            f.lane_bw=f.group_bw=(100,100)
+            key={'link':(0,1),'group':('group',1,0),'mem':('mem',0),'port':('port',0)}[res]
+            f.free[key]=80
+            f.transfer(0,2,0,0)
+            self.assertEqual(f.stats[res+'_wait_ns'],80)
+
+    def test_limits(self):
+        for change in [dict(ports=[]),dict(ports=[28]),dict(burst=0),dict(burst=37),
+                       dict(columns=0),dict(hbm_GBs=0),dict(l2_mib=-1)]:
+            with self.assertRaises(ValueError):
+                ms.simulate(dict(C,**change),1,1,0,'add',1)
+        with self.assertRaises(ValueError):
+            ms.simulate(dict(C,ub_kib=96),1,1,1,'mm_add',1)
+        for arg in [(0,'mm',1),(1,'other',1),(1,'mul',2)]:
+            with self.assertRaises(ValueError):
+                ms.simulate(C,1,arg[0],0,arg[1],arg[2])
+
+    def test_pair(self):
+        for op in ex.OPS:
+            r = ex.predict(C,2,3,op)
+            self.assertGreater(r['us'],0)
+            self.assertGreater(r['bytes'],0)
+        serial = ex.predict(C,4,4,'serial')
+        parallel = ex.predict(C,4,4,'parallel')
+        self.assertAlmostEqual(serial['bytes'],parallel['bytes'])
+        self.assertLess(parallel['us'],serial['us'])
+        self.assertGreater(ex.predict(dict(C,port_GBs=5),4,4,'parallel')['us'],parallel['us'])
+        self.assertEqual(len(list(ex.cases())),51)
+
+    def test_address(self):
+        for op in ('lane_major','contiguous','permuted','shared_read','mixed'):
+            s = {ex.address(op,8,t,l,32) for t in range(32) for l in range(8)}
+            self.assertEqual(len(s),{'mixed':136,'shared_read':32}.get(op,256))
+        self.assertEqual(ex.address('shared_read',8,1,3,32),1)
+        for op in ['bad','serial']:
+            with self.assertRaises(ValueError):
+                ex.predict(dict(C,lanes=1),28,1,op)
+        for cfg,op in [(dict(ub_kib=8),'exp'),(dict(l1_kib=1),'bmm64'),(dict(burst=7),'exp')]:
+            with self.assertRaises(ValueError):
+                ex.predict(dict(C,**cfg),1,1,op)
+        self.assertGreater(ex.predict(dict(C,l2_mib=0),1,1,'bmm64')['hbm_bytes'],0)
+
+    def test_cache(self):
+        cache = {}
+        for op in ('add','mul','chain','mm','mm_add'):
+            for hot in (0,1):
+                args = C,2,3,hot,op,1
+                self.assertEqual(ms.simulate(*args),ms.simulate(*args,_cache=cache))
+        self.assertEqual(len(cache),8)
+        self.assertEqual(len(set(ms.suite())|set(ms.cube_suite())),49)
+
+    def test_parser(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/'test.csv'
+            header='cores,tiles,hot,op,rounds,sample,us\n'
+            for rows in [[],['1,128,1,add,1,0,0'],['1,128,1,add,1,0,nan'],
+                         ['1,128,1,add,1,0,1']*2,['1,128,1,bad,1,0,1']]:
+                p.write_text(header+'\n'.join(rows))
+                with self.assertRaises(ValueError):
+                    report.read(p,True)
+        for arch,prefix in [('AIC','c'),('AIV','v')]:
+            for blind in (True,False):
+                path=('blind_' if blind else 'sweep_')+prefix+'_measured.csv'
+                values=report.read(path,True,lambda: validate.grid(arch,blind))
+                self.assertGreater(len(values),0)
+        data={k:1 for k in ms.cube_suite()}
+        self.assertTrue(any(r[-1] is None for r in report.compare(data,data)))
+
+    def test_collect(self):
+        text = '| 2 | Ascend950PR | OK | 170 |\n| | | 0000:8B:00.0 | 0 0 / 0 |\nNo running processes found in NPU 2'
+        for checks,ok in [([''],False),([text,''],False),([text,text,'wrong'],False),
+                          ([text,text,'NPU Name : 9579',''],False),
+                          ([text,text,'NPU Name : 9579',text],True)]:
+            with tempfile.TemporaryDirectory() as tmp,chdir(tmp),patch.object(sys,'argv',['collect.py','extended']),patch('time.sleep'),patch('subprocess.check_output',side_effect=checks),patch('subprocess.run') as launch,redirect_stdout(io.StringIO()):
+                if ok:
+                    runpy.run_path(str(ROOT/'collect.py'),run_name='__main__')
+                    self.assertEqual(launch.call_args.args[0],['./extended','2'])
+                else:
+                    with self.assertRaises(SystemExit):
+                        runpy.run_path(str(ROOT/'collect.py'),run_name='__main__')
+                    launch.assert_not_called()
+
+    def test_reports(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp,chdir(tmp):
+            shutil.copy(ROOT/'prediction.csv','.')
+            runpy.run_path(str(ROOT/'report.py'),run_name='__main__')
+            self.assertIn('仅仿真',Path('report.html').read_text(encoding='utf8'))
+            for name in ('cube_measured','measured','blind_validation','sweep_validation','extended_results','check_grid_results'):
+                shutil.copy(ROOT/(name+'.csv'),'.')
+            runpy.run_path(str(ROOT/'report.py'),run_name='__main__')
+            self.assertIn('独立验证',Path('report.html').read_text(encoding='utf8'))
+            self.assertEqual(len(Path('errors.csv').read_text(encoding='utf-8-sig').splitlines()),54)
+
+    def test_command_lines(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp,chdir(tmp),redirect_stdout(io.StringIO()):
+            Path('v1').mkdir()
+            for name in ['pr9579.json','v1/pr9579.json','extended_measured.csv',
+                         'sweep_c_measured.csv','sweep_v_measured.csv','blind_c_measured.csv','blind_v_measured.csv']:
+                shutil.copy(ROOT/name,name)
+            # Exercise CLI plumbing with cheap deterministic fixture latencies.
+            with patch('multisim.simulate',side_effect=lambda cfg,n,t,h,op,r,**kw:{'us':n+t+r-h}):
+                for flag in ['--blind','--development']:
+                    with patch.object(sys,'argv',['validate.py',flag]):
+                        runpy.run_path(str(ROOT/'validate.py'),run_name='__main__')
+                for prefix in ('sweep','blind'):
+                    self.assertTrue(Path(prefix+'_validation.csv').exists())
+            with patch('multisim.Fabric.kernel',return_value=500),patch.object(sys,'argv',['multisim.py','--output','fixture.csv']):
+                ms.main()
+                self.assertEqual(len(Path('fixture.csv').read_text().splitlines()),50)
+            with patch.object(sys,'argv',['multisim.py','--smoke']):
+                runpy.run_path(str(ROOT/'multisim.py'),run_name='__main__')
+                self.assertEqual(len(Path('smoke.csv').read_text().splitlines()),6)
+                with patch('report.read',return_value={(1,1,0,'exp',1):1}):
+                    runpy.run_path(str(ROOT/'extended.py'),run_name='__main__')
+                self.assertIn('exp',Path('extended_results.csv').read_text())
+
+    def test_zero_deltas(self):
+        rows=[(arch,metric,2,32,128,0,0,0) for arch in ('AIV','AIC')
+              for metric in ('Storage','NoC','Hot','Scan')]
+        self.assertTrue(all(row[-1] is None and row[-2] is None for row in validate.summarize(rows)))
+
+    def test_hardware_grids(self):
+        for check in (True,False):
+            name = 'check_grid' if check else 'extended'
+            samples = report.read(name+'_measured.csv',True,lambda:ex.cases(check))
+            with open(name+'_results.csv') as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows),51)
+            for row in rows:
+                key = (int(row['cores']),int(row['tiles']),0,row['op'],1)
+                self.assertEqual(samples[key],float(row['measured_us']))
+                self.assertAlmostEqual(float(row['error_pct']),100*(float(row['predicted_us'])/samples[key]-1))
+
+    def test_graph_references(self):
+        import graphs
+        self.assertTrue(callable(graphs.evaluate))
+        with tempfile.TemporaryDirectory() as tmp,chdir(tmp):
+            Path('pr9579.json').write_text(json.dumps(C))
+            runpy.run_path(str(ROOT/'graphs.py'),run_name='__main__')
+            with open('graph_checks.csv') as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows),5)
+            for row in rows:
+                self.assertLess(float(row['cpu_max_abs_diff']),1e-10)
+                self.assertGreater(float(row['stage_estimate_us']),0)
+
+    def test_many_to_one(self):
+        # All groups target one logical endpoint. Returning reads exercise
+        # fan-out, while writes exercise many-to-one traffic.
+        one = dict(C,ports=[0],port_GBs=90)
+        many = dict(C,port_GBs=90)
+        for op in ('shared_read','mixed','bmm128','parallel'):
+            a = ex.predict(one,8,2,op)
+            b = ex.predict(many,8,2,op)
+            self.assertGreater(a['port_wait_ns'],b['port_wait_ns'])
+            self.assertGreater(a['us'],b['us'])
+            self.assertAlmostEqual(a['bytes'],b['bytes'])
