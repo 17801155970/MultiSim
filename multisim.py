@@ -40,18 +40,18 @@ class Fabric:
 
     def transfer(self, now, lane, write, index):
         c = self.c
-        group = lane // c['lanes']
+        group = lane if self.cube else lane // c['lanes']
         port = c['ports'][index % len(c['ports'])]
         edges = route(group, port, c['columns']) if write else route(port, group, c['columns'])
-        rate = c['group_write_GBs' if write else 'group_read_GBs']
+        rate = self.group_bw[write]
         resources = [('group', group, write), ('port', port)]
-        rate = min(rate, c['port_GBs'])
+        rate = min(rate, c['port_GBs'], self.lane_bw[write])
         if edges:
             resources.extend(edges)
             rate = min(rate, c['link_GBs'])
         if self.miss:
-            resources.append(('mem', port))
-            rate = min(rate, c['hbm_GBs']/len(c['ports']))
+            resources.append(('mem', 0))
+            rate = min(rate, c['hbm_GBs'])
         # Pipelined resources have distinct occupancy, common admission time.
         start = now
         cause = None
@@ -62,8 +62,8 @@ class Fabric:
         for res in resources:
             kind = res[0]
             bw = (c['port_GBs'] if kind == 'port' else
-                  c['hbm_GBs']/len(c['ports']) if kind == 'mem' else
-                  c['group_write_GBs' if write else 'group_read_GBs'] if kind == 'group'
+                  c['hbm_GBs'] if kind == 'mem' else
+                  self.group_bw[write] if kind == 'group'
                   else c['link_GBs'])
             self.free[res] = start + b/bw
         if cause:
@@ -75,11 +75,29 @@ class Fabric:
             self.stats['hbm_bytes'] += b
         return start+b/rate, len(edges)*c['hop_ns']
 
-    def kernel(self, at, n, tiles, rounds):
+    def kernel(self, at, n, tiles, rounds, kind='binary'):
         c = self.c
-        chunks = TILE // c['burst']
-        compute = rounds*(TILE/c['vector_bytes']*c['cycles_per_repeat']*1000/c['mhz']
-                          + c['barrier_ns'])
+        self.cube = kind == 'cube'
+        if self.cube:
+            # 128x128 FP16 A/B in NZ layout, FP32 result in ND layout.
+            if min(c['l1_kib'], c['l0c_kib']) < 64 or min(c['l0a_kib'],c['l0b_kib']) < 32:
+                raise ValueError('cube tile exceeds local memory')
+            self.group_bw = self.lane_bw = (c['cube_read_GBs'],
+                c['cube_miss_write_GBs' if self.miss else 'cube_write_GBs'])
+            cycles = c['mmad_start_cycles'] + (128//16)**3*c['mmad_cycles_per_fractal']
+            compute = rounds*(cycles*1000/c['mhz'] + c['barrier_ns'])
+            stage = 2*TILE/c['l1_to_l0_GBs'] + c['barrier_ns']
+            self.stats['l1_l0_ns_per_lane'] += stage*tiles
+        else:
+            self.group_bw = c['group_read_GBs'],c['group_write_GBs']
+            self.lane_bw = c['lane_read_GBs'],c['lane_write_GBs']
+            width = TILE if kind=='binary' else 2*TILE
+            if 2*width > c['ub_kib']*1024:
+                raise ValueError('vector tile exceeds UB')
+            compute = rounds*(width/c['vector_bytes']*c['cycles_per_repeat']*1000/c['mhz']
+                              + c['barrier_ns'])
+            stage = 0
+        chunks = (2*TILE//c['burst'], (1 if kind=='binary' else 2)*TILE//c['burst'])
         self.stats['compute_ns_per_lane'] += compute*tiles
         done = [0.0]*n
         for lane in range(n):
@@ -91,23 +109,32 @@ class Fabric:
             index = lane + i + phase//2
             end, flight = self.transfer(now, lane, write, index)
             done[lane] = max(done[lane], end+flight)
-            if i+1 < (1 if write else 2)*chunks:
+            if i+1 < chunks[write]:
                 self.post(end, lane, phase, i+1)
             elif phase+1 < tiles*2:
-                delay = c['barrier_ns'] + c['dma_ns'] + (0 if write else compute)
+                delay = c['barrier_ns'] + c['dma_ns'] + (0 if write else compute+stage)
                 self.post(done[lane]+delay, lane, phase+1, 0)
         return max(done)+c['barrier_ns']
 
 
 def simulate(c, cores, tiles, hot, op, rounds):
-    if not (1 <= cores <= c['groups']*c['lanes'] and tiles > 0 and rounds > 0
-            and op in ('add','mul','chain') and hot in (0,1)
-            and (op=='add' or rounds==1)):
+    cube = op in ('mm','mm_add')
+    limit = c['groups'] if cube else c['groups']*c['lanes']
+    if not (1 <= cores <= limit and tiles > 0 and rounds > 0
+            and op in ('add','mul','chain','mm','mm_add') and hot in (0,1)
+            and (op in ('add','mm') or rounds==1)):
         raise ValueError('unsupported workload')
     if 3*TILE > c['ub_kib']*1024 or TILE % c['burst'] or not c['ports']:
         raise ValueError('invalid tile or fabric')
     footprint = cores*(1 if hot else tiles)*TILE*(4 if op=='chain' else 3)
-    f = Fabric(c, footprint > c['l2_mib']*2**20)
+    if cube:
+        footprint = cores*(1 if hot else tiles)*TILE*(6 if op=='mm_add' else 4)
+    f = Fabric(c, footprint >= c['l2_mib']*2**20)
+    if cube:
+        end = f.kernel(0, cores, tiles, rounds, 'cube')
+        if op=='mm_add':
+            end = f.kernel(end, cores, tiles, 1, 'twice')
+        return dict(us=end/1000, **f.stats)
     end = f.kernel(0, cores, tiles, rounds)
     if op == 'chain':
         end = f.kernel(end, cores, tiles, 1)
@@ -122,16 +149,25 @@ def suite():
                     yield n,128,hot,op,rounds
 
 
+def cube_suite():
+    for n in (1,8,16,28):
+        for hot in (1,0):
+            yield n,64,hot,'mm',1
+            if n==1 and hot:
+                yield n,64,hot,'mm',17
+            yield n,64,hot,'mm_add',1
+
+
 def run(cfg, output):
     t = time.perf_counter()
     fields = KEY + ['us','bytes','hbm_bytes','byte_hops','compute_ns_per_lane',
-                    'group_wait_ns','port_wait_ns','link_wait_ns','mem_wait_ns']
+                    'l1_l0_ns_per_lane','group_wait_ns','port_wait_ns','link_wait_ns','mem_wait_ns']
     with open(output,'w',newline='') as out:
         w = csv.DictWriter(out,fields,restval=0)
         w.writeheader()
-        for case in suite():
+        for case in (*suite(), *cube_suite()):
             w.writerow(dict(zip(KEY,case), **simulate(cfg,*case)))
-    print(f'32 cases in {time.perf_counter()-t:.3f} s')
+    print(f'49 cases in {time.perf_counter()-t:.3f} s')
 
 
 if __name__ == '__main__':

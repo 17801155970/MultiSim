@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def idle(s, dev):
-    row = rf'\|\s*{dev}\s*\|\s*Ascend950PR\s*\|\s*OK\s*\|[^\n]*\n\|\s*\|\s*[\w:.]+\s*\|\s*0\s*\|'
+    row = rf'\|\s*{dev}\s*\|\s*Ascend950PR\s*\|\s*OK\s*\|[^\n]*\n\|\s*\|\s*\|\s*[\w:.]+\s*\|\s*0\s+'
     pid = rf'\|\s*{dev}\s*\|\s*\d+\s*\|'
     return (bool(re.search(row,s)) and not re.search(pid,s)
             and f'No running processes found in NPU {dev}' in s)
@@ -20,6 +20,10 @@ def sample():
 
 
 if __name__=='__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('target', choices=['probe','cube'], nargs='?', default='probe')
+    target = parser.parse_args().target
     safe = sample()
     if safe:
         time.sleep(5)
@@ -33,6 +37,6 @@ if __name__=='__main__':
     print('running on',dev,flush=True)
     tmp = Path('samples.partial')
     with tmp.open('w') as f:
-        subprocess.run(['./probe',str(dev)],stdout=f,check=True,timeout=300)
-    tmp.replace('measured.csv')
+        subprocess.run(['./'+target,str(dev)],stdout=f,check=True,timeout=300)
+    tmp.replace('cube_measured.csv' if target=='cube' else 'measured.csv')
     print('validated output on',dev)

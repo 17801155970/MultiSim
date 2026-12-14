@@ -6,8 +6,8 @@
   "ub_kib": 248,
   "l2_mib": 128,
   "hbm_GBs": 1600,
-  "group_write_GBs": 211,
-  "group_read_GBs": 165,
+  "group_write_GBs": 485,
+  "group_read_GBs": 380,
   "columns": 7,
   "ports": [
     0,
@@ -19,12 +19,24 @@
     24,
     27
   ],
-  "link_GBs": 256,
-  "port_GBs": 900,
+  "link_GBs": 2500,
+  "port_GBs": 4000,
   "hop_ns": 2,
   "burst": 4096,
   "dma_ns": 65,
   "barrier_ns": 20,
   "launch_ns": 2000,
-  "cycles_per_repeat": 2
+  "cycles_per_repeat": 2.28,
+  "lane_read_GBs": 165,
+  "lane_write_GBs": 211,
+  "cube_read_GBs": 165,
+  "cube_write_GBs": 118,
+  "cube_miss_write_GBs": 53,
+  "l1_to_l0_GBs": 512,
+  "mmad_start_cycles": 25,
+  "mmad_cycles_per_fractal": 1,
+  "l1_kib": 512,
+  "l0a_kib": 64,
+  "l0b_kib": 64,
+  "l0c_kib": 256
 }
