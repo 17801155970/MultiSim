@@ -41,7 +41,9 @@
 
 ## 软件和计算图覆盖
 
-[29 项测试的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。覆盖仓库 Python 可执行语句与分支，包括模型配置限制、网格 784 个有序节点对、单端口热点与分散端口、扇入和返回扇出、资源等待、容量边界、缓存一致性、CSV 完整性、异常处理、采集门禁、CLI 与报告。单元测试中设备查询与发射使用 mock，部分 CLI 使用轻量数据，完整仿真和设备采集另行执行。Python 覆盖率不衡量 C++ 指令覆盖、芯片功能全集、误差精度或未实现特性。
+[原有 9 个模型/报告模块的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。当前共有 30 项 Python 测试；其中新增的 `test_layer_ops` 覆盖新增 AIV 算子、AIC 形状、`hot` 足迹、`mmad_issue_cycles` 和事件流水辅助函数。`coverage.txt` 生成于 2026-12-14，尚未计入本轮新增的 `layers.py` / `layer_report.py`，因此不能把旧的 100% 数字理解为整个仓库的完整覆盖率。
+
+2026-12-17 的新增算子、管道与误差结果见 [分层实测报告](layer_report.html)、[21 样本原始计时](layer_measured.csv)、[msprof 管道占用](layer_pipeline.csv) 和 [仿真对比](layer_results.csv)。新增测量使用卡 2（100 MHz 的卡 1 已排除）和 5 次预热 / 21 次事件采样取平均。
 
 [graphs.py](graphs.py) 用 NumPy 比较分块 Attention、FlashAttention 风格在线归一化、门控 MLP、Top-1 MoE 和带交叉注意力的 Transformer 子层与参考实现。固定种子、FP64、128 行查询和 256 行键值，另含尾块。最大绝对差低于 4.0e-15。[结果](graph_checks.csv) 中的时延是等效阶段成本相加，不含完整融合、格式转换和路由通信。这些图没有在 NPU 上执行，不计入设备误差。尚未覆盖任意计算图、真实物理 NoC 计数器、多卡互联和融合内核的逐指令执行。
 

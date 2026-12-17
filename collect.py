@@ -22,15 +22,22 @@ def sample():
 if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('target', choices=['probe','cube','sweep_v','sweep_c','blind_v','blind_c','extended','check_grid','cv_dev','cv_test'], nargs='?', default='probe')
-    target = parser.parse_args().target
+    parser.add_argument('target', choices=['probe','cube','sweep_v','sweep_c','blind_v','blind_c','extended','check_grid','cv_dev','cv_test','layer'], nargs='?', default='probe')
+    parser.add_argument('--device', type=int, choices=[1,2], default=None)
+    args = parser.parse_args()
+    target = args.target
     safe = sample()
     if safe:
         time.sleep(5)
         safe &= sample()
     if not safe:
         raise SystemExit('no confirmed idle device')
-    dev = min(safe)
+    if args.device is not None:
+        if args.device not in safe:
+            raise SystemExit('requested device is not idle')
+        dev = args.device
+    else:
+        dev = min(safe)
     status = subprocess.check_output(['npu-smi','info','-t','board','-i',str(dev)],text=True,timeout=60)
     if not re.search(r'NPU Name\s*:\s*9579\b',status) or dev not in sample():
         raise SystemExit('SKU mismatch or device busy')

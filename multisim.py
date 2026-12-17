@@ -87,7 +87,8 @@ class Fabric:
                 raise ValueError('cube tile exceeds local memory')
             self.group_bw = self.lane_bw = (c['cube_read_GBs'],
                 c['cube_miss_write_GBs' if self.miss else 'cube_write_GBs'])
-            cycles = c['mmad_start_cycles'] + (128//16)**3*c['mmad_cycles_per_fractal']
+            cycles = (c['mmad_start_cycles'] + (128//16)**3*c['mmad_cycles_per_fractal']
+                      + c.get('mmad_issue_cycles',0))
             compute = rounds*(cycles*1000/c['mhz'] + c['barrier_ns'])
             stage = 2*TILE/c['l1_to_l0_GBs'] + c['barrier_ns']
             self.stats['l1_l0_ns_per_lane'] += stage*tiles

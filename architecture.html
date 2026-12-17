@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiSim 架构总览 · Ascend 950PR (9579)</title>
+<style>
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#64748b; --line:#e2e8f0;
+  --bg:#f4f7fb; --teal:#0f766e; --purple:#6d5bd0; --blue:#1d4ed8;
+  --amber:#b45309; --rose:#be123c; --dark:#0e2a3f;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.75 "Microsoft YaHei","Noto Sans SC","Segoe UI",system-ui,sans-serif}
+a{color:var(--teal)}
+.wrap{width:min(1440px,calc(100% - 40px));margin:0 auto}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(14,42,63,.96);
+  backdrop-filter:blur(8px);border-bottom:1px solid rgba(255,255,255,.08);color:#fff}
+.topbar .wrap{display:flex;align-items:center;gap:24px;min-height:58px}
+.brand{text-decoration:none;color:#fff;display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.brand b{font-size:18px;letter-spacing:.04em}
+.brand span{font-size:12px;color:#8fc3d8}
+nav{display:flex;flex-wrap:wrap;gap:16px;margin-left:auto}
+nav a{color:#bcd4e3;text-decoration:none;font-size:13.5px;white-space:nowrap}
+nav a:hover{color:#7dd3c7}
+.hero{background:linear-gradient(135deg,#0b2233 0%,#123e54 58%,#0f4f5c 100%);
+  color:#fff;border-radius:26px;padding:42px 46px 38px;margin:26px 0}
+.eyebrow{font-size:12px;letter-spacing:.15em;color:#7dd3c7;font-weight:700}
+h1{font-size:clamp(32px,4.4vw,54px);line-height:1.14;margin:12px 0 14px;letter-spacing:-.02em}
+h1 em{font-style:normal;color:#7dd3c7}
+.lead{color:#cfe2ef;font-size:16.5px;max-width:1080px;margin:0 0 22px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+.chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);
+  border-radius:999px;padding:5px 11px;font-size:12.5px;color:#e5f1f8}
+.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.stat{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);
+  border-radius:14px;padding:13px 15px}
+.stat b{display:block;font-size:25px;line-height:1.2;color:#fff;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:#a9c7d8}
+.section{background:#fff;border:1px solid var(--line);border-radius:22px;
+  padding:30px 34px 34px;margin:26px 0}
+.section-head{display:flex;align-items:baseline;gap:14px;margin-bottom:14px}
+.section-head .num{font-size:12.5px;font-weight:800;color:#fff;background:var(--teal);
+  padding:4px 10px;border-radius:999px;letter-spacing:.03em}
+.section-head h2{font-size:27px;line-height:1.25;margin:0}
+.kicker{color:var(--muted);font-size:13.5px;margin:-4px 0 16px}
+h3{font-size:17px;margin:22px 0 10px}
+h4{font-size:14.5px;margin:16px 0 8px;color:var(--teal)}
+p{margin:0 0 12px;color:var(--body)}
+ul,ol{margin:0 0 14px;padding-left:22px;color:var(--body)}
+li{margin:4px 0}
+figure{margin:16px 0 24px;border:1px solid var(--line);border-radius:16px;
+  padding:10px;background:#f4f7fb}
+figure img{display:block;width:100%;height:auto;border-radius:10px}
+figcaption{font-size:12.5px;color:var(--muted);margin-top:9px;line-height:1.6}
+.figlinks{font-size:12.5px;margin-top:4px}
+.figlinks a{text-decoration:none}
+.figlinks a:hover{text-decoration:underline}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h3{margin:0 0 8px;font-size:16px;color:var(--teal)}
+.card p{margin:0;font-size:14px}
+.card .tag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;
+  padding:2px 9px;margin-bottom:8px;background:#e0f2fe;color:#075985}
+.note{background:#f8fafc;border:1px solid var(--line);border-left:4px solid var(--teal);
+  border-radius:12px;padding:14px 16px;margin:14px 0;font-size:14px;color:var(--body)}
+.warn{background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #ea580c;
+  border-radius:12px;padding:14px 16px;margin:14px 0;font-size:14px;color:#7c2d12}
+.okbox{background:#f0fdf4;border:1px solid #bbf7d0;border-left:4px solid #16a34a;
+  border-radius:12px;padding:14px 16px;margin:14px 0;font-size:14px;color:#14532d}
+.tablewrap{overflow-x:auto;margin:12px 0 18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:9px 11px;border-bottom:1px solid #e8eef5;text-align:left;vertical-align:top}
+th{background:#f1f5f9;font-size:12.5px;color:#475569;font-weight:700;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td code,p code,li code{background:#f1f5f9;border-radius:6px;padding:1px 5px;
+  font-size:12.8px;color:#0f766e;font-family:Consolas,"Cascadia Mono",monospace}
+.badge{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;
+  font-weight:700;white-space:nowrap}
+.ok{background:#dcfce7;color:#166534}
+.proxy{background:#fef3c7;color:#92400e}
+.gap{background:#fee2e2;color:#991b1b}
+.results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 18px}
+.result{border:1px solid var(--line);border-radius:14px;padding:15px 16px;background:#f8fafc}
+.result b{display:block;font-size:25px;line-height:1.2;color:var(--teal);
+  font-variant-numeric:tabular-nums}
+.result span{display:block;font-size:12.5px;color:var(--muted);margin-top:3px}
+.result em{font-style:normal;font-size:11.5px;color:#94a3b8}
+pre{background:#0b2233;color:#dbeafe;padding:16px 18px;border-radius:14px;
+  overflow-x:auto;font-size:13px;line-height:1.65;
+  font-family:Consolas,"Cascadia Mono","Courier New",monospace}
+pre .c{color:#7dd3c7}
+code{font-family:Consolas,"Cascadia Mono",monospace}
+footer{color:var(--muted);font-size:13px;padding:8px 0 52px}
+footer a{color:var(--teal)}
+.small{font-size:12.8px;color:var(--muted)}
+@media (max-width:1100px){
+  .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid3{grid-template-columns:1fr}
+  .grid2{grid-template-columns:1fr}
+  .results{grid-template-columns:1fr}
+}
+@media (max-width:700px){
+  .wrap{width:calc(100% - 24px)}
+  .hero{padding:28px 22px}
+  .section{padding:22px 18px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  nav{display:none}
+  h1{font-size:34px}
+}
+@media print{
+  .topbar{position:static}
+  .section,figure{break-inside:avoid}
+  body{background:#fff}
+}
+</style>
+</head>
+<body id="top">
+<header class="topbar">
+  <div class="wrap">
+    <a class="brand" href="#top"><b>MULTISIM</b><span>Ascend 950PR · 9579</span></a>
+    <nav>
+      <a href="#overview">总览</a>
+      <a href="#layers">分层</a>
+      <a href="#software">软件</a>
+      <a href="#execution">执行</a>
+      <a href="#validation">验证</a>
+      <a href="#evidence">参数</a>
+      <a href="#gaps">差距</a>
+      <a href="#reproduce">复现</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">MULTISIM · ASCEND 950PR (9579) · 2026-12-14</div>
+    <h1>核–NoC–SoC<br><em>多层级仿真架构</em></h1>
+    <p class="lead">MultiSim 面向 Ascend 950PR 9579 单卡，把工作负载、SoC 流调度、NoC 逐分片仲裁、AIC/AIV 核时延与 L2/HBM 容量包络放进同一张 ns 级确定性事件日历；用 Ascend C 探针与 CANN 9.1.0 的实测数据完成开发集标定、冻结与留出评估。</p>
+    <div class="chips">
+      <span class="chip">AIC 28</span>
+      <span class="chip">AIV 56</span>
+      <span class="chip">1650 MHz</span>
+      <span class="chip">L2 128 MiB</span>
+      <span class="chip">HBM 1.6 TB/s</span>
+      <span class="chip">7×4 mesh</span>
+      <span class="chip">4 KiB burst</span>
+      <span class="chip">单卡 950PR</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>429</b><span>组设备测试记录</span></div>
+      <div class="stat"><b>4719</b><span>条正式计时</span></div>
+      <div class="stat"><b>413</b><span>个去重五元组配置</span></div>
+      <div class="stat"><b>29</b><span>项 Python 测试</span></div>
+      <div class="stat"><b>100%</b><span>Python 语句 / 分支覆盖</span></div>
+      <div class="stat"><b>5.15%</b><span>cv_test 双流 MAPE</span></div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span class="num">00</span><h2>一分钟版本</h2></div>
+    <div class="grid3">
+      <article class="card">
+        <span class="tag">定位</span>
+        <h3>一个内核，不是三套模拟器的拼接层</h3>
+        <p>MultiSim 用同一个 Python 事件内核推进核、NoC、SoC 的时间，<code>Fabric</code>、<code>Stream</code>、<code>schedule</code> 共享资源日历。TileSim、wse-sim、VfSimulator 只提供参数、拓扑和时序边界参考，不在运行时作为外部模拟器链接。</p>
+      </article>
+      <article class="card">
+        <span class="tag">方法</span>
+        <h3>一条时间线，两种服务情形</h3>
+        <p>AIC 与 AIV 的核时延、4 KiB 分片、端口 / 链路 / HBM 队列都在同一 ns 时间轴上。L2 行为用 resident / streaming 两种服务情形按工作集权重 <code>w</code> 合成，不在运行时切换两套模型或两套时间基。</p>
+      </article>
+      <article class="card">
+        <span class="tag">证据</span>
+        <h3>实测驱动的分层验证</h3>
+        <p>开发集用于拟合参数；<code>blind</code>、<code>check_grid</code>、<code>cv_test</code> 在参数冻结后评估。报告保留逐项有符号误差、MAE / WAPE / MAPE、旧版预测和复测样本，不合并原始数据。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="overview">
+    <div class="section-head"><span class="num">01</span><h2>总览：五个层级与一条标定闭环</h2></div>
+    <p class="kicker">工作负载 → SoC 调度 → NoC 仲裁 → 核 / 执行单元 → 共享存储；右侧是设备实测、参数标定与留出验证。</p>
+    <figure>
+      <a href="architecture_overview.svg" target="_blank" rel="noopener"><img src="architecture_overview.svg" alt="MultiSim 五层架构总览：工作负载、SoC、NoC、核/执行单元、共享存储，以及右侧实测闭环"></a>
+      <figcaption>图 1　MultiSim 架构总览。<span class="figlinks"><a href="architecture_overview.svg" target="_blank">打开 SVG 原图</a> · <a href="architecture_overview.png" target="_blank">下载 2× PNG</a></span></figcaption>
+    </figure>
+    <h3>读图顺序</h3>
+    <ol>
+      <li><b>工作负载</b>确定算子、核数、块数、热地址 / 扫描、重复轮数和执行模式；基线 49 组之外，扩展出 17 个设备场景、BMM 形状和双流模式。</li>
+      <li><b>SoC</b> 对每个核函数分别计算 resident 与 streaming 两种服务情形，按 <code>w</code> 加权；所有流进入同一张资源日历。</li>
+      <li><b>NoC</b> 把读写拆成 4 KiB 分片，按确定的 XY 路由逐资源排队；每个资源按自己的带宽独立释放，传输 flight 与下一分片发射重叠。</li>
+      <li><b>核</b> 的时延仍是解析式：128³ 的 AIC MMAD 为 537 cycles，AIV 每 32 KiB tile 为 128 次向量重复 × 2.28 cycles；另加 L1→L0 stage、DMA、barrier。</li>
+      <li><b>完成时间</b>取最慢核完成，叠 barrier 与 tail / exposed 尾项，再按 <code>w</code> 加权得到 µs；双流在流 / 传输粒度共享资源日历。</li>
+      <li><b>验证</b>用 950PR 上同算子、同地址模式的 Ascend C 探针测量；3 次预热、11 次设备事件中位数进入 <code>validate.py</code> 与 <code>report.py</code>。</li>
+    </ol>
+    <div class="grid3">
+      <div class="note"><b>单一时间基</b><br>AIC 与 AIV 没有各自独立的时钟，也没有 wse-sim 的 1/66 ns 整数 tick；输入周期只在核公式内换算一次，事件队列和外层状态全程 ns，报告输出 µs。</div>
+      <div class="note"><b>单一核模型</b><br>AIC 与 AIV 的核函数时延由同一套 <code>Fabric.kernel</code> / <code>Stream</code> 计算，并按设备实测标定；同一个 Cube 算子不会在两套核心成本模型里各给一个数。</div>
+      <div class="note"><b>容量包络而非缓存模拟器</b><br>L2 用工作集 / 容量曲线合成两种服务包络，<code>w</code> 是拟合权重，不是硬件未命中率；模型不逐缓存行替换。</div>
+    </div>
+  </section>
+
+  <section class="section" id="layers">
+    <div class="section-head"><span class="num">02</span><h2>分层职责与当前覆盖</h2></div>
+    <p class="kicker">MultiSim 已实现的是“950PR 单卡、核函数粒度、实测约束的多层代理模型”，不是逐指令的 cycle-accurate 联合仿真。</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>层级</th><th>MultiSim 中的实现</th><th>建模粒度</th><th>状态</th></tr></thead>
+        <tbody>
+          <tr><td><b>工作负载</b></td><td><code>add / mul / chain / mm / mm_add</code>，17 个扩展场景，BMM 形状，<code>serial / parallel</code></td><td>固定形状与场景；CPU 图只做数值参考</td><td><span class="badge proxy">部分覆盖</span></td></tr>
+          <tr><td><b>SoC</b></td><td><code>simulate()</code> / <code>predict()</code>；resident / streaming 混合；<code>schedule()</code> 共享日历；AIC 28 / AIV 56</td><td>核函数和流粒度，单卡</td><td><span class="badge ok">已覆盖</span></td></tr>
+          <tr><td><b>NoC</b></td><td>7×4 XY 路由、8 个逻辑端口、4 KiB 分片、<code>group / port / link / mem</code> 资源；逐分片联合仲裁</td><td>逐 chunk 代理</td><td><span class="badge proxy">代理</span></td></tr>
+          <tr><td><b>核</b></td><td>AIC：537 cycles / 128³ + stage；AIV：128 repeats × 2.28 cycles；DMA / barrier</td><td>核函数内 tile 粒度</td><td><span class="badge ok">已覆盖</span></td></tr>
+          <tr><td><b>执行单元</b></td><td>未建模；VfSimulator 仅作为核内时序边界参考</td><td>指令 / 流水线 / 寄存器 / 发射</td><td><span class="badge gap">缺失</span></td></tr>
+          <tr><td><b>共享存储</b></td><td>L2 容量包络、HBM 1.6 TB/s 共享队列、本地 L1 / L0 / UB 容量</td><td>工作集 / 带宽代理</td><td><span class="badge proxy">代理</span></td></tr>
+          <tr><td><b>系统 / 集群</b></td><td>单卡；无多卡互联与集合通信</td><td>多卡 / 集群</td><td><span class="badge gap">缺失</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="warn"><b>口径提醒：</b>“核层”在这里指核函数内的 tile 级解析时延，不等于执行单元微架构。AIV 的向量宽度、repeat 周期、屏障和 DMA 是核级时序；AIC 的 MMAD 是 128³ 分形计算 + L1→L0 stage。它们都不能替代逐指令的流水线仿真。</div>
+  </section>
+
+  <section class="section" id="software">
+    <div class="section-head"><span class="num">03</span><h2>软件架构与数据流</h2></div>
+    <p class="kicker">设备采集在顶部，配置与负载进入仿真内核；预测产物与实测 CSV 在验证层汇合，最终生成误差、报告与覆盖结果。</p>
+    <figure>
+      <a href="architecture_software.svg" target="_blank" rel="noopener"><img src="architecture_software.svg" alt="MultiSim 软件模块与数据流：设备探针、输入配置、仿真内核、预测产物、验证报告、设备采集和最终产物"></a>
+      <figcaption>图 2　软件模块与数据流。<span class="figlinks"><a href="architecture_software.svg" target="_blank">打开 SVG 原图</a> · <a href="architecture_software.png" target="_blank">下载 2× PNG</a></span></figcaption>
+    </figure>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>文件</th><th>职责</th><th>关键接口 / 产物</th></tr></thead>
+        <tbody>
+          <tr><td><code>multisim.py</code></td><td>基线事件内核：路由、资源日历、容量包络、单流 / 链式算子</td><td><code>route</code>, <code>Fabric</code>, <code>miss_weight</code>, <code>simulate</code>, <code>suite</code>, <code>cube_suite</code>, CLI</td></tr>
+          <tr><td><code>extended.py</code></td><td>形状、地址模式、向量成本、17 场景与多流调度</td><td><code>Stream</code>, <code>schedule</code>, <code>service</code>, <code>predict</code>；复用 <code>Fabric</code> / <code>TILE</code> / <code>miss_weight</code></td></tr>
+          <tr><td><code>cvbench.py</code></td><td>双流专项：24 组核数 × 块数网格，开发集拟合与独立集评估</td><td><code>endpoints</code>, <code>fit</code>, <code>compare</code>, <code>summary</code>；<code>cv_*_paths/results/summary</code></td></tr>
+          <tr><td><code>validate.py</code></td><td>旧配置 / 新配置成对复算；sweep 52 与 blind 34</td><td><code>grid</code>, <code>differences</code>；<code>sweep/blind_*</code></td></tr>
+          <tr><td><code>report.py</code></td><td>11 样本中位数、指标分层、逐项误差与 HTML 报告</td><td><code>read</code>, <code>metrics</code>, <code>compare</code>；<code>errors.csv</code>, <code>report.html</code></td></tr>
+          <tr><td><code>graphs.py</code></td><td>Attention / FlashAttention / 门控 MLP / Top-1 MoE / Transformer 子层的 CPU 数值参考</td><td>NumPy FP64 参考；<code>graph_checks.csv</code></td></tr>
+          <tr><td><code>collect.py</code> + <code>*.asc</code></td><td>设备采集门禁与 Ascend C 探针</td><td>3 次预热 + 11 次事件；<code>*_measured.csv</code></td></tr>
+          <tr><td><code>test_multisim.py</code> / <code>test_features.py</code></td><td>模型、CLI、采集门禁、报告与 CSV 完整性测试</td><td>29 项测试；Python 覆盖率 100%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>依赖关系</h3>
+    <pre><span class="c"># 简化后的 import / 数据依赖</span>
+multisim.py
+├── extended.py          <span class="c"># from multisim import Fabric, TILE, miss_weight</span>
+│   ├── cvbench.py       <span class="c"># Stream, schedule, service</span>
+│   └── graphs.py        <span class="c"># predict() + NumPy 参考</span>
+├── validate.py          <span class="c"># simulate() + 实测 CSV</span>
+└── report.py            <span class="c"># prediction + measured CSV</span>
+
+collect.py                 <span class="c"># 独立设备路径；产出 measured CSV</span>
+probe.asc / cube.asc / extended.asc  <span class="c"># Ascend C 探针</span></pre>
+    <div class="okbox"><b>测试与性能：</b>29 项 Python 测试通过，覆盖语句 1048 条、分支 356 条，报告为 100%；49 组基线纯 Python 复跑 23.68 秒，扩展集为 7–30 秒量级。核心模型只用标准库，NumPy 只用于计算图参考与覆盖率检查。</div>
+  </section>
+
+  <section class="section" id="execution">
+    <div class="section-head"><span class="num">04</span><h2>执行流程：一次核函数如何推进</h2></div>
+    <p class="kicker">核心不是“三个模拟器互相调用”，而是一个按时间出队的事件循环：SoC 发射 → NoC 分片 → 核计算 → 完成聚合；双流共享同一资源日历。</p>
+    <figure>
+      <a href="architecture_execution.svg" target="_blank" rel="noopener"><img src="architecture_execution.svg" alt="MultiSim 执行流程：任务输入、驻留与流式服务、SoC 发射、NoC 分片、核计算、完成与双流调度；①②③④ 四个步骤下方均附有逐条文字注释"></a>
+      <figcaption>图 3　执行流程与时间推进（①②③④ 下方附逐条文字注释）。<span class="figlinks"><a href="architecture_execution.svg" target="_blank">打开注释版 SVG 原图</a> · <a href="architecture_execution.png" target="_blank">下载 2× PNG</a></span></figcaption>
+    </figure>
+    <h3>以 AIC 128×128×128 的一块为例</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>步骤</th><th>发生什么</th><th>关键量</th></tr></thead>
+        <tbody>
+          <tr><td>SoC 发射</td><td>所有参与核在 <code>launch_ns + cube_dma_ns</code> 后入队</td><td><code>launch 2000 ns</code>，<code>cube_dma 20 ns</code>，事件键 <code>(time, ticket)</code></td></tr>
+          <tr><td>读入</td><td>16 个 4 KiB 分片按 XY 路径申请 group / port / link 资源</td><td>每条分片 <code>start = max(now, free[res])</code></td></tr>
+          <tr><td>计算</td><td>读阶段结束后等待 barrier + DMA + compute + L1→L0 stage</td><td>537 cycles = 25 启动 + 512 × 16³ 分形；<code>stage = 2×TILE / 800 GB/s + 20 ns</code></td></tr>
+          <tr><td>写回</td><td>Fixpipe 输出 16 个 4 KiB 分片，仍走同一组资源查询</td><td>64 KiB FP32，group / port / link / mem 按资源释放</td></tr>
+          <tr><td>完成</td><td>最慢核完成 + barrier，叠 tail / exposed</td><td><code>finish = max(done) + barrier</code>；<code>end = finish + tiles×(tail+exposed)</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>AIV 的双输入 tile（如 Add、Mul）读 16 个分片、写 8 个分片；单输入向量场景读 8 个分片。单次向量计算为 <code>128 × 2.28</code> cycles，再加 20 ns barrier。扩展场景（exp / softmax / rmsnorm / layernorm / swiglu / BMM 等）通过 <code>vector_cost</code> 调整每个 tile 的等效成本，而不是改变事件循环结构。</p>
+    <h3>两种服务情形与容量包络</h3>
+    <pre><span class="c"># 工作集 WS、L2 容量、系数 C 与指数 p 来自 pr9579.json</span>
+w = 1 / (1 + (C * L2_capacity / WS)^p)
+us = Σ prob * end / 1000        <span class="c"># prob = (1-w, w)，对应 resident / streaming</span></pre>
+    <p>两种情形都执行同一批分片和同一路由，区别只在是否把请求送入共享 HBM 队列、是否叠加 <code>resident_ns</code> / <code>exposed_ns</code>。这样缓存行为的变化不会改变流量字节数，只改变服务时间；<code>w</code> 是工作集经验权重，不是硬件未命中率计数器。</p>
+    <h3>统一时间基</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>量</th><th>表示</th><th>处理</th></tr></thead>
+        <tbody>
+          <tr><td>芯片频率</td><td>1650 MHz（配置）</td><td>核公式内 <code>cycles × 1000 / MHz</code> 一次换算为 ns</td></tr>
+          <tr><td>事件时间</td><td>ns（浮点）</td><td>资源日历、核计算、HBM 队列共用</td></tr>
+          <tr><td>排序</td><td><code>(time, ticket)</code></td><td>同刻事件按入队次序，保证确定性</td></tr>
+          <tr><td>报告</td><td>µs</td><td>末尾除以 1000</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note"><b>与分层独立模拟的区别：</b>这里没有“核时钟 / NoC tick / SoC µs”三套时间基互相换算。AIC/AIV、NoC 分片和 SoC 流调度都在同一日历上排事件；同一个算子只存在一套核心成本公式。这样跨层叠加时不会因为浮点换算或两套核心模型而产生额外漂移。</div>
+  </section>
+
+  <section class="section" id="validation">
+    <div class="section-head"><span class="num">05</span><h2>验证闭环：开发集拟合、留出集评估</h2></div>
+    <p class="kicker">参数只从开发集学习；blind、check_grid 与 cv_test 在参数冻结后只做评估。原始样本与旧版预测全部保留。</p>
+    <figure>
+      <a href="architecture_validation.svg" target="_blank" rel="noopener"><img src="architecture_validation.svg" alt="MultiSim 验证闭环：开发与留出数据集、设备测量、实测中位数、参数拟合、留出评估、误差口径与限制"></a>
+      <figcaption>图 4　验证、标定与误差口径。<span class="figlinks"><a href="architecture_validation.svg" target="_blank">打开 SVG 原图</a> · <a href="architecture_validation.png" target="_blank">下载 2× PNG</a></span></figcaption>
+    </figure>
+    <h3>测量协议</h3>
+    <ul>
+      <li>在 950PR 9579 上使用 CANN 9.1.0，<code>bisheng -O2 --npu-arch=dav-3510</code> 编译 Ascend C 探针。</li>
+      <li><code>collect.py</code> 用 <code>npu-smi</code> 检查健康、利用率、进程和 SKU；两次确认空闲后只运行一张卡；输出先写 <code>.partial</code>，成功后再替换 CSV。检查不提供排他锁。</li>
+      <li>每组预热 3 次，记录 11 次设备流事件时间取中位数；每组最后一次输出回读并逐元素校验。计时窗口不含主机初始化和回读。</li>
+      <li>原始样本按 <code>measured.csv</code> / <code>cube_measured.csv</code> / <code>extended_measured.csv</code> / <code>cv_*_measured.csv</code> 保留，不完整或非正样本会被拒绝。</li>
+    </ul>
+    <h3>数据集与角色</h3>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>数据集</th><th>组数</th><th>角色</th><th>内容 / 用途</th></tr></thead>
+        <tbody>
+          <tr><td><code>probe + cube</code></td><td>49</td><td>校准</td><td>AIV Add / Mul / Add→Mul；AIC 128³ MMAD / MatMul→Add；热地址与扫描</td></tr>
+          <tr><td><code>sweep</code></td><td>52</td><td>开发</td><td>核数与块数扩展；旧 / 新配置配对</td></tr>
+          <tr><td><code>blind</code></td><td>34</td><td>留出</td><td>未用于原版标定的核数与块数；AIC 7 核数 × 48 块，AIV 10 核数 × 96 块，各含热地址 / 扫描</td></tr>
+          <tr><td><code>extended</code></td><td>51</td><td>开发</td><td>17 个场景 × 1 / 8 / 28 核 × 32 块</td></tr>
+          <tr><td><code>check_grid</code></td><td>51</td><td>留出</td><td>17 个场景 × 4 / 16 / 24 核 × 24 块</td></tr>
+          <tr><td><code>cv_dev</code> / <code>cv_test</code></td><td>96 + 96</td><td>开发 / 留出</td><td>4 种执行模式：AIC 单独、AIV 单独、同流串行、双流并发</td></tr>
+          <tr><td><code>repeat_v</code></td><td>28</td><td>复测</td><td>单独的 AIV 复测，不替换主结果</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="small">合计 429 组设备记录、4719 条正式计时；按 (cores, tiles, hot, op, rounds) 去重为 413 个配置。repeat_v 的 28 组不计入主配置数。</div>
+    <h3>双流专项：cv_test 96 组独立验证</h3>
+    <div class="results">
+      <div class="result"><b>5.15%</b><span>双流 MAPE</span><em>旧版 15.94%</em></div>
+      <div class="result"><b>3.24%</b><span>串行 MAPE</span><em>旧版 6.54%</em></div>
+      <div class="result"><b>4.58%</b><span>加速比 MAPE</span><em>旧版 9.28%</em></div>
+      <div class="result"><b>2.95%</b><span>AIC 单独 MAPE</span><em>旧版 2.95%</em></div>
+      <div class="result"><b>2.98%</b><span>AIV 单独 MAPE</span><em>旧版 13.13%</em></div>
+      <div class="result"><b>11.70%</b><span>双流最大 APE</span><em>18 AIC / 36 AIV / 48 块</em></div>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>口径</th><th>结果</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>17 个扩展场景回归</td><td>4.10% / 4.94%</td><td>两套历史负载，使用当前参数复算；不作为独立留出</td></tr>
+          <tr><td>原始 49 组并发代理</td><td>AIC 2.45% / AIV 3.24%</td><td>校准集结果；NoC 代理含 L2、调度、同步和尾部</td></tr>
+          <tr><td>原始 49 组存储差分</td><td>AIC 0.92% / AIV 0.26%</td><td>扫描 − 复用；工作集变化</td></tr>
+          <tr><td>旧版双流</td><td>15.94% → 5.15%</td><td>cv_test 独立验证集；21 / 24 组改善</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>误差如何定义</h3>
+    <pre>signed_error = 100 × (sim - measured) / measured
+MAE  = mean(|e_i|)
+WAPE = Σ|e_i| / Σ|y_i|
+MAPE = mean(|e_i| / y_i), only for y_i &gt; 0
+
+<span class="c"># 每组先取 11 个设备事件样本的中位数，再做差分或比较</span>
+<span class="c"># 同一批样本内做差；非正差值保留原值，但不进入 MAPE</span></pre>
+    <div class="warn"><b>边界：</b>验证只覆盖同一设备、同类算子、1:2 的 AIC / AIV 核数比例；不能外推到其他芯片、任意计算图或融合算子。NoC 代理混有 L2、DMA、同步、发射和尾部等待，尚未取得物理 NoC 计数器；容量边界附近和小差值项仍需独立测量。模型不逐缓存行模拟替换，也没有逐条指令的 AIV 时序。</div>
+  </section>
+
+  <section class="section" id="evidence">
+    <div class="section-head"><span class="num">06</span><h2>参数证据：哪些是规格，哪些是拟合</h2></div>
+    <p class="kicker">公开平台参数、TileSim / wse-sim / VfSimulator 的参考值、以及当前 <code>pr9579.json</code> 中的标定参数分开看。</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>类别</th><th>数值</th><th>来源 / 解释</th></tr></thead>
+        <tbody>
+          <tr><td>平台规格</td><td>28 Cube、56 Vector、1650 MHz、UB 253952 B</td><td>950PR 板卡查询 + CANN 9.1.0 的 <code>Ascend950PR_9579.ini</code></td></tr>
+          <tr><td>平台 / 配置起点</td><td>L2 128 MiB、256 B 向量宽、HBM 1.6 TB/s、16³ 分形、25 cycles 启动</td><td>TileSim <code>046295d</code> 的 950PR_9579 配置；AIC / AIV 组读写速率为起点</td></tr>
+          <tr><td>拓扑 / 路由</td><td>7×4 mesh、8 个逻辑端口、XY 路由、hop 2 ns</td><td>wse-sim <code>734f11f</code> 的确定性 XY 路由启发；网格尺寸与端口映射是仿真假设，未确认芯片物理拓扑</td></tr>
+          <tr><td>链路 / 分片</td><td>link 2500 GB/s、port 4000 GB/s、burst 4096 B、DMA 65 / 20 ns、barrier 20 ns、launch 2000 ns</td><td>当前 <code>pr9579.json</code> 的标定 / 假设值；不是芯片规格</td></tr>
+          <tr><td>容量权重</td><td>AIC C=1.03 / p=6；AIV C=0.94 / p=4</td><td><code>pr9579.json</code>；由开发集工作集曲线拟合，不是硬件未命中率</td></tr>
+          <tr><td>双流服务</td><td>serial 1.18 / 5 / 2000 ns；parallel 1.36 / 5 / 4000 ns；contiguous 1.22 / 6 / 2000 ns</td><td><code>cv_service</code>：center、power、resident_ns；只在 <code>cv_dev</code> 搜索</td></tr>
+          <tr><td>向量算子成本</td><td>exp 1.3、sum_broadcast 2.1、softmax 4.2、rmsnorm 6、layernorm 9.5、swiglu 4.7</td><td><code>vector_cost</code>；相对重复成本的等效系数</td></tr>
+          <tr><td>尾部 / 暴露项</td><td>cube_fanout 35、vector_lane 1.85、vector_launch_tail 3200、cube_exposed 425、vector_exposed 330、fanout_scale 4、cube_issue_floor 600、stream_event 4000 ns</td><td>差分残差拟合；不得解释成硬件单跳时间或额外字节</td></tr>
+          <tr><td>核内时序参考</td><td>向量重复 / barrier 边界</td><td>VfSimulator <code>a92f21f</code>；当前自行实现，不链接外部模拟器</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note"><b>可替换部分：</b>修改 <code>link_GBs</code>、<code>hbm_GBs</code>、<code>l2_mib</code> 可做敏感性分析；网格、端口、链路、跳延迟、发射、DMA、分片、屏障和重复周期都属于待标定假设。设备实测只进入验证 / 标定链路，不被仿真运行时调用。</div>
+  </section>
+
+  <section class="section" id="gaps">
+    <div class="section-head"><span class="num">07</span><h2>与“完整多层级仿真”的差距</h2></div>
+    <p class="kicker">把目标说清楚：当前是单卡、核函数粒度、实测约束的多层代理模型；不是 Unit 级 cycle-accurate 联合仿真。</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>能力</th><th>MultiSim 现状</th><th>主要缺口</th></tr></thead>
+        <tbody>
+          <tr><td><b>Unit 指令级</b></td><td>AIV 每 32 KiB tile 的等效重复成本 + 标定尾项；AIC 537 cycles / 128³</td><td>没有逐指令 trace、流水线、寄存器、发射与依赖模型；VfSimulator 是向量核级参考，不是已接入的 Unit 模拟器</td></tr>
+          <tr><td><b>物理 NoC</b></td><td>7×4 XY、8 端口、4 KiB 分片、逐资源仲裁</td><td>未确认物理拓扑；缺少逐跳缓冲、虚通道、地址哈希和硬件计数器；link / port 速率仍含标定假设</td></tr>
+          <tr><td><b>缓存 / 内存层次</b></td><td>L2 容量包络 + HBM 单队列</td><td>没有逐缓存行替换、写分配、L2 slice、HBM channel；工作集接近容量时敏感</td></tr>
+          <tr><td><b>AIC / AIV 协同</b></td><td>同流经 GM 串行交接；双流在流 / 传输粒度共享日历</td><td>没有核内指令级重叠、融合内核、细粒度同步与占用率建模</td></tr>
+          <tr><td><b>工作负载</b></td><td>5 个基础算子 + 17 个扩展场景 + BMM 形状 + 双流</td><td>没有任意计算图、动态形状、真实训练 trace；<code>graphs.py</code> 只做 CPU 数值参考和阶段成本</td></tr>
+          <tr><td><b>系统 / 集群</b></td><td>单卡 950PR</td><td>没有多卡互联、集合通信、并行策略和跨节点网络</td></tr>
+          <tr><td><b>验证覆盖</b></td><td>同设备、同类算子、1:2 核数比；开发 / 留出分离</td><td>缺少跨设备 / 跨模型泛化、硬件计数器、物理 NoC 与缓存行为验证</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>建议的下一步</h3>
+    <ol>
+      <li><b>先补 Unit 级证据：</b>把 VfSimulator 的向量执行 trace 或更细的微架构成本接到现有 AIV 核模型上，校准 17 个向量场景的每指令 / 每流水线成本。</li>
+      <li><b>再补物理 NoC：</b>确认 950PR 实际拓扑与端口映射，加入硬件计数器、逐跳缓冲和虚通道；用 NoC 计数器替换当前的并发代理。</li>
+      <li><b>扩展到图与融合：</b>把 <code>graphs.py</code> 的阶段预算变成可调度的真实计算图，并加入 AIC/AIV 融合内核与多流依赖。</li>
+      <li><b>最后扩到多卡：</b>在现有单卡时间轴上增加多卡链路与集合通信，而不是平行维护另一套时间基。</li>
+    </ol>
+    <div class="okbox"><b>结论：</b>MultiSim 已经解决了“同一算子两套核模型”和“跨层三套时间基”两个结构性问题，并用 429 组实测记录建立了可复算的分层误差。它当前的价值是 950PR 单卡、核函数粒度的可靠趋势与误差边界；下一步的增量应是把 Unit 级指令时序和物理 NoC / 缓存计数器接入同一条时间轴，而不是继续在同粒度上堆参数。</div>
+  </section>
+
+  <section class="section" id="reproduce">
+    <div class="section-head"><span class="num">08</span><h2>复现与文件</h2></div>
+    <p class="kicker">离线复算不需要 NPU；重采实测需要 Linux + CANN 9.1.0。</p>
+    <pre><span class="c"># 基线 49 组、开发 / 独立验证与报告</span>
+python multisim.py --config pr9579.json --output prediction.csv
+python validate.py
+python validate.py --blind
+python cvbench.py
+python cvbench.py --test
+python extended.py
+python extended.py --check
+python report.py
+
+<span class="c"># 模型与 CLI 测试</span>
+python -m unittest -v
+
+<span class="c"># 可选：CPU 计算图参考</span>
+python graphs.py</pre>
+    <h3>架构图文件</h3>
+    <ul>
+      <li><a href="architecture.html">本页：架构总览与说明</a></li>
+      <li><a href="architecture_overview.svg">图 1：五层总览</a> · <a href="architecture_overview.png">2× PNG</a></li>
+      <li><a href="architecture_software.svg">图 2：软件架构与数据流</a> · <a href="architecture_software.png">2× PNG</a></li>
+      <li><a href="architecture_execution.svg">图 3：执行流程与时间推进（注释版）</a> · <a href="architecture_execution.png">2× PNG</a></li>
+      <li><a href="architecture_validation.svg">图 4：验证、标定与误差口径</a> · <a href="architecture_validation.png">2× PNG</a></li>
+    </ul>
+    <h3>相关项目</h3>
+    <div class="grid2">
+      <div class="card"><h3>本项目</h3><p><a href="https://github.com/17801155970/MultiSim">github.com/17801155970/MultiSim</a> — 当前代码、参数、实测 CSV 与报告。旧版架构图仍保留在仓库中的 <code>architecture.svg</code>，用于 <code>report.html</code>。</p></div>
+      <div class="card"><h3>参考与来源</h3><p><a href="https://github.com/tilesim/tilesim">TileSim</a>：SoC / 950PR 配置与 Cube 成本参考。<br><a href="https://github.com/17801155970/wse-sim/tree/wse-sim_noHBM_vs_950DT">wse-sim</a>：XY 路由与网格参考。<br><a href="https://github.com/17801155970/VfSimulator/tree/wch/VfSimulator-refactor">VfSimulator</a>：向量核内时序边界参考。</p></div>
+    </div>
+    <div class="note"><b>与 ASTRA-sim / PipeWeave 的关系：</b>它们主要面向分布式训练 / 系统级网络与工作负载建模；MultiSim 的目标是单卡 950PR 的核–NoC–SoC 时序与实测误差闭环。当前 MultiSim 不依赖这两个项目，也没有把它们作为运行时模拟器接入。</div>
+  </section>
+
+  <footer>
+    <p>MultiSim · Ascend 950PR 9579 · 架构图与说明 · 2026-12-14。图中参数与实测数字来自仓库 <code>README.md</code>、<code>CV.md</code>、<code>COVERAGE.md</code> 和当前 <code>pr9579.json</code>；所有误差以仓库 CSV 为准。</p>
+  </footer>
+</main>
+</body>
+</html>

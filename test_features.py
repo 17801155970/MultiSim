@@ -229,3 +229,34 @@ class Features(unittest.TestCase):
             Path('cv_test_paths.csv').write_text('groups,tiles')
             with self.assertRaises(ValueError):
                 cv.evaluate(True)
+
+    def test_layer_ops(self):
+        from extended import CUBE, NEW_OPS, Stream, predict
+        from layers import trace_case
+        from multisim import TILE
+        self.assertEqual(len(NEW_OPS), 17)
+        for op in NEW_OPS:
+            if op not in CUBE:
+                self.assertIn(op, C['vector_cost'])
+                r = predict(C, 1, 32, op, hot=0)
+                self.assertGreater(r['us'], 0)
+                self.assertEqual(r['bytes'],
+                                 (3 if op in ('sub','div','max','min') else 2)
+                                 * TILE * 32)
+        expected = {
+            'bmm128x128x64': 2621440,
+            'bmm64x128x128': 2621440,
+            'bmm128x256x64': 4194304,
+        }
+        for op, nbytes in expected.items():
+            self.assertEqual(predict(C, 1, 32, op)['bytes'], nbytes)
+        self.assertLess(Stream(C, False, 28, 32, 'sub', hot=1).footprint,
+                        Stream(C, False, 28, 32, 'sub', hot=0).footprint)
+        self.assertLess(Stream(C, False, 28, 32, 'bmm128x128x64', hot=1).footprint,
+                        Stream(C, False, 28, 32, 'bmm128x128x64', hot=0).footprint)
+        c = dict(C, mmad_issue_cycles=50)
+        self.assertGreater(predict(c, 1, 32, 'bmm128x128x64')['us'],
+                           predict(C, 1, 32, 'bmm128x128x64')['us'])
+        s, phases = trace_case(C, 'sub', cores=1, tiles=4, hot=1)
+        self.assertEqual(len(phases), 8)
+        self.assertLess(phases[(0, 0)][0], phases[(0, 1)][0])

@@ -4,11 +4,41 @@
 
 ![模型架构](architecture.svg)
 
+## 架构图
+
+更完整的五层架构、软件模块、执行时间线和验证闭环见 [架构总览](architecture.html)：
+
+- [图 1 · 五层总览](architecture_overview.svg)（[2× PNG](architecture_overview.png)）
+- [图 2 · 软件架构与数据流](architecture_software.svg)（[2× PNG](architecture_software.png)）
+- [图 3 · 执行流程与时间推进（注释版）](architecture_execution.svg)（[2× PNG](architecture_execution.png)）
+- [图 4 · 验证、标定与误差口径](architecture_validation.svg)（[2× PNG](architecture_validation.png)）
+
+上方 `architecture.svg` 是原有简化块图，仍供 `report.html` 引用。
+
+## 分层算子实测（2026-12-17）
+
+[报告](layer_report.html) · [21 样本原始计时](layer_measured.csv) · [msprof 管道占用](layer_pipeline.csv) · [仿真对比](layer_results.csv) · [逐算子汇总](layer_summary.csv)
+
+本轮新增 14 个 AIV 算子（abs / relu / neg / log / sqrt / reciprocal / sigmoid / tanh / silu / sub / div / max / min / copy）与 3 个 AIC 形状（128×128×64、64×128×128、128×256×64）。每个配置预热 5 次、记录 21 次取平均；共 90 个配置、1890 条正式样本。新 SoC 配置 MAPE 6.59%，其中 AIV 5.97%、AIC 新形状 9.26%。卡 1 在 100 MHz 下结果慢约 16 倍，本轮固定用卡 2（`collect.py --device 2`），并用原 `extended` 基线交叉核对。
+
+`layer_pipeline.csv` 是 CANN `msprof --aic-metrics=PipeUtilization` 的 1 核结果；`layer_report.html` 用实测管道占比与模型事件轨迹展示流水。新增算子的 `vector_cost` 已写入 `pr9579.json`；`Stream` / `predict` 支持 `hot`，并预留 `mmad_issue_cycles` 参数（默认 0，本轮不改已验证基线）。详见报告第 5 节误差来源与第 6 节优化内容。
+
+回归验证：重跑原有 `validate`、`validate --blind`、`extended --check`、`cvbench --test` 和 `report`，输出数值与提交版本一致（仅 CSV 行尾差异）；新增扩展没有改变原有 49 / 52 / 34 / 51 / 51 / 192 路径。
+
+复现：
+
+```sh
+bisheng -O2 --npu-arch=dav-3510 layer_probe.asc -o layer -lascendcl -lruntime -lstdc++ -lm
+python3 collect.py layer --device 2
+python layers.py
+python layer_report.py
+```
+
 ## 最新双流专项
 
 [测试设计、参数、误差和复现命令](CV.md) · [独立验证](cv_test_summary.csv) · [逐组结果](cv_test_results.csv)
 
-新增 192 组设备测试，开发和验证各 96 组。在 24 个独立核数与块数组合上，双流 MAPE 从 15.94% 降至 5.15%，串行从 6.54% 降至 3.24%，加速比从 9.28% 降至 4.58%。29 项 Python 测试通过。当前 17 场景的两套历史结果已用新参数回归，MAPE 为 4.10% 和 4.94%。下方记录为此前版本的评估。
+新增 192 组设备测试，开发和验证各 96 组。在 24 个独立核数与块数组合上，双流 MAPE 从 15.94% 降至 5.15%，串行从 6.54% 降至 3.24%，加速比从 9.28% 降至 4.58%。30 项 Python 测试通过。当前 17 场景的两套历史结果已用新参数回归，MAPE 为 4.10% 和 4.94%。下方记录为此前版本的评估。
 
 ## 上一版设备测试和功能覆盖
 

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" font-family="Microsoft YaHei, Segoe UI, sans-serif">
+<rect width="1120" height="300" fill="#f8fafc"/>
+<text x="24" y="28" font-size="18" font-weight="700" fill="#0f172a">AIV sub · 仿真流水</text>
+<text x="24" y="48" font-size="12" fill="#64748b">1 core · 4 tiles · hot=1 · hit 服务 · 模型事件轨迹</text>
+<line x1="96" y1="274" x2="1096" y2="274" stroke="#cbd5e1"/>
+<line x1="96.0" y1="274" x2="96.0" y2="279" stroke="#94a3b8"/>
+<text x="96.0" y="291" font-size="11" fill="#64748b" text-anchor="middle">0</text>
+<line x1="270.6" y1="274" x2="270.6" y2="279" stroke="#94a3b8"/>
+<text x="270.6" y="291" font-size="11" fill="#64748b" text-anchor="middle">1</text>
+<line x1="445.1" y1="274" x2="445.1" y2="279" stroke="#94a3b8"/>
+<text x="445.1" y="291" font-size="11" fill="#64748b" text-anchor="middle">2</text>
+<line x1="619.7" y1="274" x2="619.7" y2="279" stroke="#94a3b8"/>
+<text x="619.7" y="291" font-size="11" fill="#64748b" text-anchor="middle">3</text>
+<line x1="794.2" y1="274" x2="794.2" y2="279" stroke="#94a3b8"/>
+<text x="794.2" y="291" font-size="11" fill="#64748b" text-anchor="middle">4</text>
+<line x1="968.8" y1="274" x2="968.8" y2="279" stroke="#94a3b8"/>
+<text x="968.8" y="291" font-size="11" fill="#64748b" text-anchor="middle">5</text>
+<text x="1096" y="291" font-size="11" fill="#64748b" text-anchor="end">时间 / µs</text>
+<rect x="360" y="18" width="14" height="14" rx="3" fill="#2563eb"/>
+<text x="380" y="29" font-size="11" fill="#334155">读 / MTE2</text>
+<rect x="535" y="18" width="14" height="14" rx="3" fill="#f59e0b"/>
+<text x="555" y="29" font-size="11" fill="#334155">计算 + stage</text>
+<rect x="710" y="18" width="14" height="14" rx="3" fill="#059669"/>
+<text x="730" y="29" font-size="11" fill="#334155">写 / MTE3</text>
+<rect x="885" y="18" width="14" height="14" rx="3" fill="#94a3b8"/>
+<text x="905" y="29" font-size="11" fill="#334155">barrier / DMA</text>
+<text x="24" y="88" font-size="12" fill="#334155">tile 0</text>
+<rect x="456.5" y="64" width="72.5" height="26" fill="#2563eb"><title>read 2.065–2.480 µs</title></rect>
+<rect x="543.8" y="64" width="34.3" height="26" fill="#f59e0b"><title>compute/stage 2.565–2.762 µs</title></rect>
+<rect x="578.1" y="64" width="30.3" height="26" fill="#059669"><title>write 2.762–2.935 µs</title></rect>
+<rect x="608.4" y="64" width="14.8" height="26" fill="#94a3b8"><title>barrier/DMA 2.935–3.020 µs</title></rect>
+<text x="24" y="132" font-size="12" fill="#334155">tile 1</text>
+<rect x="623.2" y="108" width="69.3" height="26" fill="#2563eb"><title>read 3.020–3.417 µs</title></rect>
+<rect x="707.4" y="108" width="34.3" height="26" fill="#f59e0b"><title>compute/stage 3.502–3.699 µs</title></rect>
+<rect x="741.7" y="108" width="27.1" height="26" fill="#059669"><title>write 3.699–3.854 µs</title></rect>
+<rect x="768.8" y="108" width="14.8" height="26" fill="#94a3b8"><title>barrier/DMA 3.854–3.939 µs</title></rect>
+<text x="24" y="176" font-size="12" fill="#334155">tile 2</text>
+<rect x="783.7" y="152" width="70.4" height="26" fill="#2563eb"><title>read 3.939–4.343 µs</title></rect>
+<rect x="868.9" y="152" width="34.3" height="26" fill="#f59e0b"><title>compute/stage 4.428–4.624 µs</title></rect>
+<rect x="903.2" y="152" width="28.2" height="26" fill="#059669"><title>write 4.624–4.786 µs</title></rect>
+<rect x="931.4" y="152" width="14.8" height="26" fill="#94a3b8"><title>barrier/DMA 4.786–4.871 µs</title></rect>
+<text x="24" y="220" font-size="12" fill="#334155">tile 3</text>
+<rect x="946.2" y="196" width="71.4" height="26" fill="#2563eb"><title>read 4.871–5.280 µs</title></rect>
+<rect x="1032.5" y="196" width="34.3" height="26" fill="#f59e0b"><title>compute/stage 5.365–5.561 µs</title></rect>
+<rect x="1066.8" y="196" width="29.2" height="26" fill="#059669"><title>write 5.561–5.729 µs</title></rect>
+</svg>

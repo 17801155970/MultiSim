@@ -12,9 +12,19 @@ from report import read
 
 VEC = ('exp','sum_broadcast','softmax','rmsnorm','layernorm','swiglu',
        'lane_major','shared_read','permuted','mixed','contiguous')
-CUBE = {'bmm64':(64,64,64),'bmm128x64x128':(128,64,128),
-        'padded61x59x63':(64,64,64),'bmm128':(128,128,128)}
-OPS = (*VEC,*CUBE,'serial','parallel')
+CUBE_BASE = {'bmm64':(64,64,64),'bmm128x64x128':(128,64,128),
+             'padded61x59x63':(64,64,64),'bmm128':(128,128,128)}
+NEW_UNARY = ('abs','relu','neg','log','sqrt','reciprocal',
+             'sigmoid','tanh','silu','copy')
+NEW_BINARY = ('sub','div','max','min')
+NEW_CUBE = {'bmm128x128x64':(128,128,64),
+            'bmm64x128x128':(64,128,128),
+            'bmm128x256x64':(128,256,64)}
+CUBE = {**CUBE_BASE, **NEW_CUBE}
+OPS = (*VEC,*CUBE_BASE,'serial','parallel')
+NEW_OPS = (*NEW_UNARY, *NEW_BINARY, *NEW_CUBE)
+ALL_OPS = (*OPS, *NEW_OPS)
+UNARY = set(VEC[:5]) | set(NEW_UNARY)
 
 
 def cases(check=False):
@@ -37,7 +47,7 @@ def address(op,n,t,lane,tiles):
 
 
 class Stream(Fabric):
-    def __init__(self,c,miss,n,tiles,op):
+    def __init__(self,c,miss,n,tiles,op,hot=0):
         super().__init__(c,miss)
         self.op,self.n,self.tiles = op,n,tiles
         self.cube = op in CUBE
@@ -51,19 +61,23 @@ class Stream(Fabric):
                 raise ValueError('cube capacity')
             self.group_bw = self.lane_bw = (c['cube_read_GBs'],
                 c['cube_miss_write_GBs' if miss else 'cube_write_GBs'])
-            cycles = c['mmad_start_cycles'] + m*k*p/4096*c['mmad_cycles_per_fractal']
+            cycles = (c['mmad_start_cycles'] + m*k*p/4096*c['mmad_cycles_per_fractal']
+                      + c.get('mmad_issue_cycles',0))
             self.math = cycles*1000/c['mhz'] + self.read/c['l1_to_l0_GBs'] + 2*c['barrier_ns']
-            self.footprint = n*tiles*(self.read+self.write)
+            self.footprint = (n if hot else n*tiles)*(self.read+self.write)
         else:
             if 4*TILE+256>c['ub_kib']*1024:
                 raise ValueError('vector capacity')
-            self.read,self.write = (TILE if op in VEC[:5] else 2*TILE),TILE
+            self.read,self.write = (TILE if op in UNARY else 2*TILE),TILE
             self.group_bw = c['group_read_GBs'],c['group_write_GBs']
             self.lane_bw = c['lane_read_GBs'],c['lane_write_GBs']
             cost = c.get('vector_cost',{}).get(op,1)
             self.math = cost*(TILE/c['vector_bytes']*c['cycles_per_repeat']*1000/c['mhz']+c['barrier_ns'])
-            unique = len({address(op,n,t,l,tiles) for t in range(tiles) for l in range(n)})
-            self.footprint = unique*TILE + n*tiles*self.read
+            if hot:
+                self.footprint = n*(self.read+self.write)
+            else:
+                unique = len({address(op,n,t,l,tiles) for t in range(tiles) for l in range(n)})
+                self.footprint = unique*TILE + n*tiles*self.read
         if any(x%c['burst'] for x in (self.read,self.write)):
             raise ValueError('unaligned burst')
         self.chunks = (self.read//c['burst'],self.write//c['burst'])
@@ -128,9 +142,9 @@ def service(c,op,footprint,cube):
     return 1/(1+ratio**fit['power']),fit['resident_ns']
 
 
-def predict(c,n,tiles,op):
-    limit = c['groups']*(c['lanes'] if op in VEC else 1)
-    if op not in OPS or not 1<=n<=limit or tiles<1:
+def predict(c,n,tiles,op,hot=0):
+    limit = c['groups']*(c['lanes'] if op not in CUBE else 1)
+    if op not in ALL_OPS or not 1<=n<=limit or tiles<1:
         raise ValueError('invalid workload')
     pair = op in ('serial','parallel')
     jobs = [(n,'bmm128'),(2*n,'contiguous')] if pair else [(n,op)]
@@ -138,7 +152,7 @@ def predict(c,n,tiles,op):
         raise ValueError('vector count')
     total = defaultdict(float)
     for miss in (False,True):
-        streams = [Stream(c,miss,count,tiles,name) for count,name in jobs]
+        streams = [Stream(c,miss,count,tiles,name,hot=hot) for count,name in jobs]
         w,resident = service(c,op,sum(s.footprint for s in streams),streams[0].cube)
         prob = w if miss else 1-w
         if not prob:
