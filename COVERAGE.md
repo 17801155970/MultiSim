@@ -41,11 +41,13 @@
 
 ## 软件和计算图覆盖
 
-[原有 9 个模型/报告模块的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。当前共有 32 项 Python 测试；其中新增的 `test_layer_ops` 覆盖新增 AIV 算子、AIC 形状、`hot` 足迹、`mmad_issue_cycles` 和事件流水辅助函数，`test_cv_summary` 检查 CV 汇总与校验数据，`test_trace_cores` 检查 8 核时间戳数据。`coverage.txt` 生成于 2026-12-14，尚未计入本轮新增的 `layers.py` / `layer_report.py`，因此不能把旧的 100% 数字理解为整个仓库的完整覆盖率。
+[原有 9 个模型/报告模块的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。当前共有 33 项 Python 测试；其中新增的 `test_layer_ops` 覆盖新增 AIV 算子、AIC 形状、`hot` 足迹、`mmad_issue_cycles` 和事件流水辅助函数，`test_cv_summary` 检查 CV 汇总与校验数据，`test_trace_cores` 检查 8 核时间戳数据，`test_complex_ops` 检查复杂算子样本、汇总和 roofline 定义。`coverage.txt` 生成于 2026-12-14，尚未计入本轮新增的 `layers.py` / `layer_report.py`，因此不能把旧的 100% 数字理解为整个仓库的完整覆盖率。
 
 2026-12-17 的新增算子、管道与误差结果见 [分层实测报告](layer_report.html)、[21 样本原始计时](layer_measured.csv)、[msprof 管道占用](layer_pipeline.csv) 和 [仿真对比](layer_results.csv)。新增测量使用卡 2（100 MHz 的卡 1 已排除）和 5 次预热 / 21 次事件采样取平均。`trace_probe.asc` 通过 `GetSystemCycle()`（校准约 1 GHz，1 tick ≈ 1 ns）记录 SYS_CNT 实测阶段时间戳；时间为 **8 核 × 4 tile**，每个过程组（read/compute/write 或 read/MTE1/MAC/write）内 core 0–7 各一行。报告第 3 节把 AIV sub/sigmoid 与 AIC `bmm128x128x64` 的实测流水与同层级仿真流水并排展示；`trace_ticks.csv`、`trace_calibration.csv` 和 `trace_compare_*.svg` 是原始时间戳与对照图。
 
 CV 融合部分见 `cv_probe_kernel.cpp`、`cv_probe_host.cpp` 与 `build_cv.sh`：5 个 `KERNEL_TYPE_MIX_AIC_1_2` 单 kernel 算子（mm+add / mm+relu / mm+sigmoid / mm+tanh / mm+silu），AIC 先把 GEMM 写到 GM 临时区，再经 `CrossCoreSetFlag/WaitFlag` 交给两个 AIV 激活；1/8/28 blocks、4 tiles、首末 block 与 CPU LUT 参考一致。报告第 4 节给出实测和 AIC/AIV 分段模型；流水图支持滚轮缩放、拖动平移与重置。原始数据是 `cv_measured.csv` / `cv_validation.csv`，汇总为 `cv_summary.csv`。
+
+复杂算子补充见 `complex_measure.py` / `complex_model.py` / `complex_analyze.py`：在 950PR 卡 2 上用 `torch_npu` 测量 MHA BHSD、GQA forward、mHC pre/post、mHC Sinkhorn、split-K GEMM 和 SwiGLU MLP（前六项对准参考 GTSim 的 case 形状，SwiGLU MLP 为同类补充），共 7 个配置、147 条样本。由于现有 128×128×64 单块 AIC 模型缺少跨 tile 的 A/B 复用，不能直接逐块外推大 GEMM；报告第 2.6 节给出实测中位数和基于 950PR 峰值算力/带宽的 roofline 下界（378.5 TFLOP/s、1600 GB/s、2 µs launch），并明确它不计入简单算子的 SoC MAPE。复杂算子的细粒度 tile-reuse 仿真仍是后续工作。
 
 [graphs.py](graphs.py) 用 NumPy 比较分块 Attention、FlashAttention 风格在线归一化、门控 MLP、Top-1 MoE 和带交叉注意力的 Transformer 子层与参考实现。固定种子、FP64、128 行查询和 256 行键值，另含尾块。最大绝对差低于 4.0e-15。[结果](graph_checks.csv) 中的时延是等效阶段成本相加，不含完整融合、格式转换和路由通信。这些图没有在 NPU 上执行，不计入设备误差。尚未覆盖任意计算图、真实物理 NoC 计数器、多卡互联和融合内核的逐指令执行。
 
@@ -64,6 +66,7 @@ python cvbench.py --test
 python extended.py
 python extended.py --check
 python graphs.py
+python complex_analyze.py
 python report.py
 & $py -m coverage run --branch --source=. -m unittest
 & $py -m coverage report -m --fail-under=100
@@ -77,4 +80,5 @@ bisheng -O2 --npu-arch=dav-3510 extended.asc -o extended -lascendcl -lruntime -l
 bisheng -O2 -DCHECK_GRID --npu-arch=dav-3510 extended.asc -o check_grid -lascendcl -lruntime -lstdc++ -lm
 python3 collect.py extended
 python3 collect.py check_grid
+~/.venvs/swiglu950/bin/python complex_measure.py
 ```

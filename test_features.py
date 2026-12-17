@@ -281,3 +281,24 @@ class Features(unittest.TestCase):
         self.assertEqual(len(rows), 320)
         self.assertEqual({int(r['core']) for r in rows}, set(range(8)))
         self.assertEqual({int(r['tile']) for r in rows}, {0, 1, 2, 3})
+
+    def test_complex_ops(self):
+        import complex_model
+        self.assertEqual(len(complex_model.CASES), 7)
+        self.assertGreater(complex_model.peak_flops(C), 3e14)
+        with (ROOT / 'complex_measured.csv').open(newline='') as f:
+            raw = list(csv.DictReader(f))
+        self.assertEqual(len(raw), 7 * 21)
+        self.assertEqual({r['op'] for r in raw}, set(complex_model.CASES))
+        self.assertTrue(all(int(r['sample']) in range(21) for r in raw))
+        with (ROOT / 'complex_summary.csv').open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 7)
+        for row in rows:
+            name = row['op']
+            self.assertEqual(int(row['samples']), 21)
+            self.assertGreater(float(row['median_us']), 0)
+            self.assertGreater(float(row['roofline_us']), 0)
+            self.assertGreaterEqual(float(row['measured_over_roofline']), 1)
+            self.assertEqual(int(row['flops']), complex_model.CASES[name]['flops'])
+            self.assertEqual(int(row['bytes']), complex_model.CASES[name]['bytes'])

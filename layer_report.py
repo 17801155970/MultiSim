@@ -606,6 +606,9 @@ def main():
     cv_summary = read_csv('cv_summary.csv')
     cv_raw = read_csv('cv_measured.csv')
     cv_validation = read_csv('cv_validation.csv')
+    complex_summary = read_csv('complex_summary.csv')
+    complex_raw = read_csv('complex_measured.csv')
+    complex_configs = len({r['op'] for r in complex_raw})
     cv_mape = statistics.mean(abs(float(r['err_block_pct'])) for r in cv_summary)
     cv_all_mape = statistics.mean(abs(float(r['err_all_pct'])) for r in cv_summary)
     cv_max_err = max(float(r['max_abs_err']) for r in cv_validation)
@@ -696,6 +699,21 @@ def main():
             )
         return ''.join(out)
 
+    def complex_table():
+        out = []
+        for r in complex_summary:
+            out.append(
+                f'<tr><td><code>{r["label"]}</code></td>'
+                f'<td class="small">{r["shape"]}</td>'
+                f'<td class="small">{r["reference_case"]}</td>'
+                f'<td class="num">{float(r["median_us"]):.3f}</td>'
+                f'<td class="num">{float(r["roofline_us"]):.3f}</td>'
+                f'<td class="num">{float(r["measured_over_roofline"]):.2f}×</td>'
+                f'<td class="num">{float(r["compute_us"]):.1f} / {float(r["memory_us"]):.1f}</td>'
+                f'</tr>'
+            )
+        return ''.join(out)
+
     def summary_table():
         out = []
         for op in NEW_OPS:
@@ -740,7 +758,7 @@ h1{{font-size:32px;line-height:1.25;margin:8px 0 8px}} h2{{font-size:23px;margin
 h3{{font-size:17px;margin:22px 0 8px}} p{{color:#334155}} small{{color:#64748b}}
 .hero{{background:linear-gradient(135deg,#0b2233,#12445a);color:white;border-radius:20px;padding:30px 34px}}
 .hero p{{color:#cfe2ef}} .k{{font-size:12px;letter-spacing:.12em;color:#7dd3c7;font-weight:700}}
-.grid{{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0}}
+.grid{{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:18px 0}}
 .stat{{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px}}
 .stat b{{display:block;font-size:25px;color:#0f766e}} .stat span{{font-size:12px;color:#64748b}}
 section{{background:white;border:1px solid #e2e8f0;border-radius:16px;padding:22px 26px;margin:18px 0}}
@@ -763,13 +781,14 @@ a{{color:#0f766e}}
 <div class="hero">
   <div class="k">MULTISIM / ASCEND 950PR 9579 / 2026-12-17</div>
   <h1>分层实测、流水与误差分析</h1>
-  <p>新增 14 个 AIV 算子、3 个 AIC GEMM 形状和 5 个 AIC+AIV CV 融合算子；每项 5 次预热 + 21 次设备事件采样取平均。报告覆盖核内 / MTE / NoC 代理 / 存储代理 / SoC 总时延，以及历史 128³ 基线的交叉核对。</p>
+  <p>新增 14 个 AIV 算子、3 个 AIC GEMM 形状、5 个 AIC+AIV CV 融合算子，以及 7 个参考 GTSim 类型的复杂算子（MHA / GQA / mHC / split-K / SwiGLU MLP）。简单算子每项 5 次预热 + 21 次设备事件采样取平均；复杂算子 10 次预热 + 21 次采样，报告取中位数。报告覆盖核内 / MTE / NoC 代理 / 存储代理 / SoC 总时延，以及历史 128³ 基线的交叉核对。</p>
 </div>
 
 <div class="grid">
   <div class="stat"><b>22</b><span>新算子 / 形状 / CV</span></div>
-  <div class="stat"><b>{(len(measured) + len(cv_raw)) // 21}</b><span>测量配置</span></div>
-  <div class="stat"><b>{len(measured) + len(cv_raw)}</b><span>正式事件样本</span></div>
+  <div class="stat"><b>{complex_configs}</b><span>复杂算子</span></div>
+  <div class="stat"><b>{(len(measured) + len(cv_raw) + len(complex_raw)) // 21}</b><span>测量配置</span></div>
+  <div class="stat"><b>{len(measured) + len(cv_raw) + len(complex_raw)}</b><span>正式事件样本</span></div>
   <div class="stat"><b>{mape(soc):.2f}%</b><span>AIV/AIC SoC MAPE</span></div>
   <div class="stat"><b>{cv_mape:.2f}%</b><span>CV 单块模型 MAPE</span></div>
 </div>
@@ -777,7 +796,7 @@ a{{color:#0f766e}}
 <section>
 <h2>1. 测量环境、协议与设备频率</h2>
 <p>服务器 <code>tbe</code> 有 3 张 Ascend 950PR 9579（CANN 9.1.0，NPU 驱动 25.7.rc1）。卡 0 有进程与 Alarm；卡 1 的 <code>curFreq=100 MHz</code>，复跑结果比标称状态慢约 16 倍；本轮固定使用 <code>--device 2</code>。卡 2 空闲时也会降到 100 MHz，测量由 5 次预热触发升频；用仓库内 <code>extended</code> 基线交叉核对，1 核 32 块 contiguous 为 33.15 µs（仓内 34.3 µs），与 1650 MHz 标称结果一致。</p>
-<p>每个配置预热 5 次，随后记录 21 次设备流事件，取算术平均（同时保留中位数与原始样本）：每配置 26 次运行，共 {len(measured)} 条正式样本。每组最后一次输出回读校验：AIV 用 FP32 逐元素，AIC 用 FP16 输入 / FP32 输出逐元素；校验失败则整轮退出。<code>collect.py</code> 检查健康、利用率、进程和 SKU；卡 1 的低频问题促使本轮增加 <code>--device</code> 锁卡参数。</p>
+<p>每个配置预热 5 次，随后记录 21 次设备流事件，取算术平均（同时保留中位数与原始样本）：每配置 26 次运行，共 {len(measured)} 条简单算子正式样本；复杂算子 7 个配置 × 21 条另见 2.6。每组最后一次输出回读校验：AIV 用 FP32 逐元素，AIC 用 FP16 输入 / FP32 输出逐元素；校验失败则整轮退出。<code>collect.py</code> 检查健康、利用率、进程和 SKU；卡 1 的低频问题促使本轮增加 <code>--device</code> 锁卡参数。</p>
 <div class="warn"><b>关键发现：</b>千万不能只看 <code>npu-smi info</code> 的“空闲”就直接测量。空闲频率可能为 100 MHz；必须预热、确认 <code>curFreq</code>，并用同机基线做量级核对。卡 1 的 100 MHz 读数不能用于标定。</div>
 </section>
 
@@ -790,7 +809,7 @@ a{{color:#0f766e}}
 <p class="small">SoC 1c/8c/28c 均为热地址、1 轮、32 块；容量代理为扫描 − 热地址。capacity 为空表示该算子未做 64 块容量扫描。</p>
 <h3>2.1 这些实测数据用什么工具测量</h3>
 <div class="note">
-<b>直接回答：</b>第 2 节的耗时来自直接运行在 Ascend 950PR 上的 <b>Ascend C 探针</b>，由 <b>AscendCL 的 device event</b> 计时；设备健康、进程、SKU 和频率用 <code>npu-smi</code> 检查；第 3.1 节的管道占用用 CANN 的 <code>msprof</code> 采集；第 3.2／3.3 节的阶段时间线用 <code>trace_probe.asc</code> 中的 <code>GetSystemCycle()</code>（SYS_CNT）时间戳，经校准换算为 ns。NoC、Storage、容量三个“代理”<b>没有</b>对应的物理 NoC / L2 硬件计数器，它们都由整次 kernel 的 event 总时延相减得到。
+<b>直接回答：</b>第 2 节简单算子的耗时来自直接运行在 Ascend 950PR 上的 <b>Ascend C 探针</b>，由 <b>AscendCL 的 device event</b> 计时；第 2.6 节复杂算子改用 <code>torch_npu</code> 的 CANN 内置融合算子/框架 matmul，仍由设备流 event 计时。设备健康、进程、SKU 和频率用 <code>npu-smi</code> 检查；第 3.1 节的管道占用用 CANN 的 <code>msprof</code> 采集；第 3.2／3.3 节的阶段时间线用 <code>trace_probe.asc</code> 中的 <code>GetSystemCycle()</code>（SYS_CNT）时间戳，经校准换算为 ns。NoC、Storage、容量三个“代理”<b>没有</b>对应的物理 NoC / L2 硬件计数器，它们都由整次 kernel 的 event 总时延相减得到。
 </div>
 <table>
 <tr><th>实测内容</th><th>工具 / 接口</th><th>作用与计时边界</th></tr>
@@ -802,7 +821,7 @@ a{{color:#0f766e}}
 <p class="small">主要代码与产物：<a href="layer_probe.asc">layer_probe.asc</a>（AIV/AIC 探针，连跑 21 个 event 并回读校验）、<a href="collect.py">collect.py</a>（设备门禁与调用）、<a href="layers.py">layers.py</a>（均值、差分与误差）、<a href="layer_measured.csv">layer_measured.csv</a>（90 个配置 × 21 条正式样本 = 1890 行）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 结果）、<a href="trace_ticks.csv">trace_ticks.csv</a> 与 <a href="trace_calibration.csv">trace_calibration.csv</a>（SYS_CNT 时间戳与校准）、<a href="cv_measured.csv">cv_measured.csv</a> 与 <a href="cv_summary.csv">cv_summary.csv</a>（CV 融合 15 个配置 × 21 = 315 行）。</p>
 
 <h3>2.2 每个实测列怎么算、包含哪些时间</h3>
-<p>记 <code>T(n, tiles, hot, op, rounds)</code> 为某个配置 21 次设备 event 的算术平均值，单位 µs。第 2 节所有列都是这个 <code>T</code> 的均值或均值之差；<b>不是</b>一次直接测量的“物理层耗时”。</p>
+<p>记 <code>T(n, tiles, hot, op, rounds)</code> 为某个配置 21 次设备 event 的算术平均值，单位 µs。第 2 节前述表格各列都是这个 <code>T</code> 的均值或均值之差；<b>不是</b>一次直接测量的“物理层耗时”。第 2.6 节复杂算子改用中位数，见该节口径。</p>
 <table>
 <tr><th>列</th><th>计算式</th><th>包含哪些时间</th><th>不包含 / 注意</th></tr>
 <tr>
@@ -866,9 +885,24 @@ a{{color:#0f766e}}
 <tr><td>3.1 节“任务 µs”和管道数值</td><td><code>msprof --aic-metrics=PipeUtilization</code> 的 task duration 和各 pipe busy time</td><td>一次 profiling task 的时长；Vector、MTE2、MTE3、Scalar、MAC、MTE1、Fixpipe 等各自的占用时间。各 pipe 可以重叠，条形按这些时间之和归一，所以条形比例不是墙钟时间比例，管道数值之和也可能大于任务时长。它和第 2 节 21 次 event 的统计窗口不是同一个口径。</td></tr>
 <tr><td>3.2／3.3 节实测阶段时间线</td><td><code>trace_probe.asc</code> 的 SYS_CNT tick；用 2048 / 8192 次校准循环的斜率换算 ticks/µs（约 1 GHz）</td><td>8 核、4 tile、scan 的 read / compute / write（AIC 还有 MTE1、MAC）阶段区间；每段包含阶段后的 <code>PipeBarrier</code>，且被强制串行化。</td></tr>
 <tr><td>第 4 节 CV 实测 µs</td><td><code>cv_probe</code> 的 MIX kernel，AscendCL device event；5 预热 + 21 采样</td><td>1 / 8 / 28 blocks、4 tiles、scan 时，单个 MIX kernel 内的 AIC GEMM、跨核 flag 交接和 AIV 激活的完整设备时延。</td></tr>
+<tr><td>第 2.6 节复杂算子</td><td><code>complex_measure.py</code>，<code>torch_npu</code> 的 <code>npu_fusion_attention</code> / <code>npu_mhc_pre</code> / <code>npu_mhc_post</code> / <code>npu_mhc_sinkhorn</code> 与 <code>torch.matmul</code>；10 预热 + 21 设备 event，报告取中位数</td><td>MHA/GQA 是单次内置融合 attention；mHC 是内置 <code>npu_mhc_*</code>；split-K 是 4 次 matmul + 3 次 add 的设备链，SwiGLU MLP 是 3 次 matmul + 激活链。计时窗口覆盖一次调用（或一条链）的设备端执行；主机调度、输入准备、校验和最终同步在窗口之外。</td></tr>
 <tr><td>第 2 节的差分列</td><td>同批 <code>layer_measured.csv</code> 的 21 次均值，再由 <code>layers.py</code> 相减</td><td>只有两组已测总时延的差；除 Core 外都保留完整的 launch、访存、计算、barrier、共享竞争和尾部，绝对值之间的差异才是代理量。</td></tr>
 </table>
-<div class="note"><b>一句话：</b>第 2 节所有列都来自同一个实测 <code>T</code>；SoC 是整次 kernel 总时延，Core 是每 tile 每轮的计算增量，NoC / Storage / 容量是不同配置的差分代理，彼此不能相加。PipeBarrier 是流水同步的等待，不是固定时延；模型中的 20 ns 是标定参数，不是本页直接测出的 PipeBarrier 时间。</div>
+<div class="note"><b>一句话：</b>第 2 节前述表格各列都来自同一个实测 <code>T</code>；SoC 是整次 kernel 总时延，Core 是每 tile 每轮的计算增量，NoC / Storage / 容量是不同配置的差分代理，彼此不能相加。PipeBarrier 是流水同步的等待，不是固定时延；模型中的 20 ns 是标定参数，不是本页直接测出的 PipeBarrier 时间。第 2.6 节复杂算子另用 <code>torch_npu</code> 内置/框架链和中位数，不与这些差分列混用。</div>
+
+<h3 id="complex">2.6 复杂算子（参考 GTSim 类型，950PR 实测）</h3>
+<p>前面表格是 17 个自写 Ascend C 小算子和 5 个 CV 融合；这里的 7 个算子对准参考报告的复杂 case 类型：MHA、GQA、mHC pre/post、split-K 直接采用参考 case 形状，mHC Sinkhorn 是 mHC pre 的单独分量，SwiGLU MLP 是同类补充。它们用 <code>torch_npu</code> 调用 CANN 内置融合算子或框架 matmul，在卡 2 上 10 次预热、21 次设备 event 采样，取<b>中位数</b>；原始 147 条样本见 <a href="complex_measured.csv">complex_measured.csv</a>，汇总见 <a href="complex_summary.csv">complex_summary.csv</a>。参考 case 名只用于形状/算法对齐，表中时间全部是本机 950PR 的实测。</p>
+<table>
+<tr><th>算子</th><th>形状</th><th>参考 case</th><th class="num">实测 µs</th><th class="num">理论下界 µs</th><th class="num">实测 / 下界</th><th class="num">下界构成 compute / HBM µs</th></tr>
+{complex_table()}
+</table>
+<p class="small">“理论下界”不是新的 MultiSim 逐周期仿真，而是 950PR 参数下的 roofline 下界：峰值算力按 <code>28 AIC × 16×16×16 MAC/周期 × 1.65 GHz</code> 计（约 378.5 TFLOP/s），HBM 按 <code>pr9579.json</code> 的 1.6 TB/s，另加 2 µs launch；取 <code>max(compute, memory) + launch</code>。每行的 FLOPs 和最小字节数定义见 <a href="complex_model.py">complex_model.py</a> 与汇总 CSV。MHA/GQA 的下界只计 QK^T+PV，尚未计 softmax、mask 和 flash 分块的额外开销；mHC 下界只计主 GEMM/混合与最小读写。因此该列是偏低的参考线，不是宣称 MultiSim 已经能逐周期预测这些融合算子。</p>
+<p>从比例看，mHC post（1.16×）、split-K（1.47×）和 SwiGLU MLP（1.64×）已经接近这条粗粒度下界；GQA 为 2.77×，mHC pre 为 3.77×，mHC Sinkhorn 为 6.28×，MHA 为 9.72×。小型/分块 attention 与小矩阵 Sinkhorn 的 launch、softmax、分块调度和 occupancy 不在 roofline 里，所以距离更大。这个比例是“离理论峰值多远”的参考，不是第 5 节的 SoC MAPE。</p>
+<details>
+<summary>为什么这里不用第 2 节的小形状逐块外推？</summary>
+<p>第 2 节的 AIC 模型是 128×128×64 单块探针标定的。把大 GEMM 拆成同样的小块再逐块累加，会重复计 A/B 读取，忽略 L1/L2 复用；当前配置下 MLP 的逐块外推约 1045 µs（实测 114.7 µs，约 9.1×），split-K 约 3554 µs（实测 537.9 µs，约 6.6×），GQA 约 297 µs（实测 68.5 µs，约 4.3×）。因此 2.6 只报告实测和 roofline 下界；为复杂算子增加 tile reuse / 多级流水模型仍是下一步，不能用第 5 节的简单算子 MAPE 代替。</p>
+</details>
+<div class="note"><b>口径：</b>复杂算子的 7 个配置和 147 条样本已计入上方的总配置/样本数，但不计入第 5 节 AIV/AIC SoC MAPE；两者使用的 kernel（自写小探针 vs 内置融合/框架链）不同。MHA/GQA 使用 <code>npu_fusion_attention</code>，mHC 使用 <code>npu_mhc_*</code>，split-K 和 MLP 使用 <code>torch.matmul</code> 链；这些调用的输出均已检查为有限值。</div>
 </section>
 
 <section>
