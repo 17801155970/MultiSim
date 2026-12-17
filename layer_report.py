@@ -11,6 +11,91 @@ from layers import trace_case
 
 ROOT = Path(__file__).resolve().parent
 
+ZOOM_CSS = """
+.zoombar{display:flex;align-items:center;gap:6px;margin:0 0 6px}
+.zoombar button{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;min-width:30px;height:27px;cursor:pointer;color:#0f172a;font-size:14px;line-height:1}
+.zoombar button:hover{background:#e2e8f0}
+.zhint{margin-left:auto;font-size:11px;color:#64748b}
+.zoomview{position:relative;overflow:hidden;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;cursor:grab;touch-action:none;user-select:none}
+.zoomview.dragging{cursor:grabbing}
+.zoomview img{display:block;width:100%;height:auto;transform-origin:0 0;will-change:transform;pointer-events:none;user-select:none}
+"""
+
+ZOOM_JS = """
+(function(){
+  var MIN=0.5, MAX=8.0;
+  document.querySelectorAll('.zoomview').forEach(function(view){
+    var img=view.querySelector('img');
+    if(!img) return;
+    var scale=1.0, tx=0.0, ty=0.0, dragging=false, lastX=0, lastY=0;
+    function apply(){ img.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')'; }
+    function reset(){ scale=1.0; tx=0.0; ty=0.0; apply(); }
+    function zoomAt(clientX, clientY, nextScale){
+      var r=view.getBoundingClientRect();
+      var x=clientX-r.left, y=clientY-r.top;
+      nextScale=Math.min(MAX, Math.max(MIN, nextScale));
+      var k=nextScale/scale;
+      tx=x-(x-tx)*k;
+      ty=y-(y-ty)*k;
+      scale=nextScale;
+      apply();
+    }
+    view.addEventListener('wheel', function(e){
+      if(!e.deltaY) return;
+      e.preventDefault();
+      zoomAt(e.clientX, e.clientY, scale*Math.exp(-e.deltaY*0.0015));
+    }, {passive:false});
+    view.addEventListener('pointerdown', function(e){
+      if(e.button!==0) return;
+      dragging=true; lastX=e.clientX; lastY=e.clientY;
+      view.classList.add('dragging');
+      view.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    view.addEventListener('pointermove', function(e){
+      if(!dragging) return;
+      tx+=e.clientX-lastX; ty+=e.clientY-lastY;
+      lastX=e.clientX; lastY=e.clientY;
+      apply();
+    });
+    function endDrag(e){
+      dragging=false;
+      view.classList.remove('dragging');
+      try { view.releasePointerCapture(e.pointerId); } catch(_) {}
+    }
+    view.addEventListener('pointerup', endDrag);
+    view.addEventListener('pointercancel', endDrag);
+    view.addEventListener('dblclick', reset);
+    if(view.parentElement){
+      view.parentElement.querySelectorAll('.zb').forEach(function(b){
+        b.addEventListener('click', function(e){
+          e.stopPropagation();
+          var act=b.getAttribute('data-act');
+          if(act==='reset'){ reset(); return; }
+          var r=view.getBoundingClientRect();
+          zoomAt(r.left+r.width/2, r.top+r.height/2, scale*(act==='in'?1.25:0.8));
+        });
+      });
+    }
+  });
+})();
+"""
+
+
+def zoom_figure(src, alt, caption):
+    return (
+        '<figure>'
+        '<div class="zoombar">'
+        '<button type="button" class="zb" data-act="in" aria-label="放大">＋</button>'
+        '<button type="button" class="zb" data-act="out" aria-label="缩小">－</button>'
+        '<button type="button" class="zb" data-act="reset">重置</button>'
+        '<span class="zhint">滚轮缩放 · 拖动平移 · 双击重置</span>'
+        '</div>'
+        f'<div class="zoomview"><img src="{src}" alt="{alt}" draggable="false"></div>'
+        f'<figcaption>{caption}</figcaption>'
+        '</figure>'
+    )
+
 
 def read_csv(name):
     with open(ROOT / name, newline='') as f:
@@ -301,6 +386,46 @@ def main():
                 f'<td class="num">{m - s:+.1f}</td></tr>'
             )
 
+    pipeline_figures = '\n'.join([
+        zoom_figure(
+            'trace_compare_aiv_sub.svg', 'AIV sub 实测与仿真流水',
+            '图 1　AIV <code>sub</code>：上=实测 SYS_CNT 时间戳，下=仿真事件日历。'
+            '蓝=读/MTE2，橙=计算，绿=写/MTE3，灰=barrier/DMA；AIC 的 MTE1 为紫色。'),
+        zoom_figure(
+            'trace_compare_aiv_sigmoid.svg', 'AIV sigmoid 实测与仿真流水',
+            '图 2　AIV <code>sigmoid</code>：同一层级。计算阶段明显变长，读/写仍由 MTE2/MTE3 承担。'),
+        zoom_figure(
+            'trace_compare_aic.svg', 'AIC bmm128x128x64 实测与仿真流水',
+            '图 3　AIC <code>bmm128x128x64</code>：实测阶段为 MTE2 / MTE1 / MAC / Fixpipe；'
+            '仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。'),
+    ])
+
+    cv_summary = read_csv('cv_summary.csv')
+    cv_raw = read_csv('cv_measured.csv')
+    cv_validation = read_csv('cv_validation.csv')
+    cv_mape = statistics.mean(abs(float(r['err_block_pct'])) for r in cv_summary)
+    cv_all_mape = statistics.mean(abs(float(r['err_all_pct'])) for r in cv_summary)
+    cv_max_err = max(float(r['max_abs_err']) for r in cv_validation)
+    cv_names = {
+        'cv_mm_add': 'mm+add',
+        'cv_mm_relu': 'mm+relu',
+        'cv_mm_sigmoid': 'mm+sigmoid',
+        'cv_mm_tanh': 'mm+tanh',
+        'cv_mm_silu': 'mm+silu',
+    }
+    cv_rows = ''.join(
+        f'<tr><td><code>{cv_names.get(r["op"], r["op"])}</code></td>'
+        f'<td>{r["blocks"]}</td>'
+        f'<td class="num">{float(r["measured_us"]):.3f}</td>'
+        f'<td class="num">{float(r["aic_us"]):.3f}</td>'
+        f'<td class="num">{float(r["aiv_block_us"]):.3f}</td>'
+        f'<td class="num">{float(r["sim_block_us"]):.3f}</td>'
+        f'<td class="num">{float(r["err_block_pct"]):+.2f}%</td>'
+        f'<td class="num">{float(r["aiv_all_us"]):.3f}</td>'
+        f'<td class="num">{float(r["err_all_pct"]):+.2f}%</td></tr>'
+        for r in cv_summary
+    )
+
     soc = [r for r in results if r['metric'] == 'SoC' and r['error_pct']]
     aiv = [r for r in soc if not r['op'].startswith('bmm')]
     aic = [r for r in soc if r['op'].startswith('bmm')]
@@ -412,7 +537,7 @@ h1{{font-size:32px;line-height:1.25;margin:8px 0 8px}} h2{{font-size:23px;margin
 h3{{font-size:17px;margin:22px 0 8px}} p{{color:#334155}} small{{color:#64748b}}
 .hero{{background:linear-gradient(135deg,#0b2233,#12445a);color:white;border-radius:20px;padding:30px 34px}}
 .hero p{{color:#cfe2ef}} .k{{font-size:12px;letter-spacing:.12em;color:#7dd3c7;font-weight:700}}
-.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0}}
+.grid{{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0}}
 .stat{{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px}}
 .stat b{{display:block;font-size:25px;color:#0f766e}} .stat span{{font-size:12px;color:#64748b}}
 section{{background:white;border:1px solid #e2e8f0;border-radius:16px;padding:22px 26px;margin:18px 0}}
@@ -429,19 +554,21 @@ details{{margin-top:12px}} summary{{cursor:pointer;color:#0f766e}}
 code{{background:#f1f5f9;border-radius:5px;padding:1px 5px;font-size:12.5px}}
 pre{{background:#0b2233;color:#dbeafe;border-radius:12px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.6}}
 a{{color:#0f766e}}
+{ZOOM_CSS}
 @media(max-width:850px){{.grid{{grid-template-columns:repeat(2,1fr)}}}}
 </style>
 <div class="hero">
   <div class="k">MULTISIM / ASCEND 950PR 9579 / 2026-12-17</div>
   <h1>分层实测、流水与误差分析</h1>
-  <p>新增 14 个 AIV 算子与 3 个 AIC GEMM 形状；每项 5 次预热 + 21 次设备事件采样取平均。报告覆盖核内 / MTE / NoC 代理 / 存储代理 / SoC 总时延，以及历史 128³ 基线的交叉核对。</p>
+  <p>新增 14 个 AIV 算子、3 个 AIC GEMM 形状和 5 个 AIC+AIV CV 融合算子；每项 5 次预热 + 21 次设备事件采样取平均。报告覆盖核内 / MTE / NoC 代理 / 存储代理 / SoC 总时延，以及历史 128³ 基线的交叉核对。</p>
 </div>
 
 <div class="grid">
-  <div class="stat"><b>17</b><span>新算子 / 形状</span></div>
-  <div class="stat"><b>90</b><span>测量配置</span></div>
-  <div class="stat"><b>1890</b><span>正式事件样本</span></div>
-  <div class="stat"><b>{mape(soc):.2f}%</b><span>新 SoC 总时延 MAPE</span></div>
+  <div class="stat"><b>22</b><span>新算子 / 形状 / CV</span></div>
+  <div class="stat"><b>{(len(measured) + len(cv_raw)) // 21}</b><span>测量配置</span></div>
+  <div class="stat"><b>{len(measured) + len(cv_raw)}</b><span>正式事件样本</span></div>
+  <div class="stat"><b>{mape(soc):.2f}%</b><span>AIV/AIC SoC MAPE</span></div>
+  <div class="stat"><b>{cv_mape:.2f}%</b><span>CV 单块模型 MAPE</span></div>
 </div>
 
 <section>
@@ -453,11 +580,92 @@ a{{color:#0f766e}}
 
 <section>
 <h2>2. 新算子与分层耗时（实测）</h2>
-<p>下表单位均为 µs。Core 为 1 核 32 块、17 轮与 1 轮差分得到的每 tile 每轮核耗时；NoC 代理 = 8 核热地址 − 1 核热地址；Storage 代理 = 28 核扫描 − 28 核热地址；容量代理仅对 <code>sub</code> / <code>copy</code>（56 核 × 64 块）与 <code>bmm128x128x64</code>（28 核 × 64 块）测量。差分是代理量，不是物理 NoC / L2 计数器。</p>
-<table><tr><th>算子</th><th>类型</th><th class="num">Core/tile</th><th class="num">SoC 1c</th><th class="num">SoC 8c</th><th class="num">SoC 28c</th><th class="num">NoC 代理</th><th class="num">Storage 代理</th><th class="num">容量代理</th></tr>
+<p>下表单位均为 µs。<b>Core</b> 是 1 核 32 块、17 轮与 1 轮差分得到的<b>每 tile 每轮</b>核计算增量，不是整次 kernel；<b>SoC 1c/8c/28c</b> 是 1/8/28 核下整次 kernel 的设备端总时延；NoC 代理 = 8 核热地址 − 1 核热地址；Storage 代理 = 28 核扫描 − 28 核热地址；容量代理仅对 <code>sub</code> / <code>copy</code>（56 核 × 64 块）与 <code>bmm128x128x64</code>（28 核 × 64 块）测量。差分是代理量，不是物理 NoC / L2 计数器。各列的工具、计算式、包含与不包含的时间见 2.1–2.5。</p>
+<table><tr><th>算子</th><th>类型</th><th class="num">Core/tile/round</th><th class="num">SoC 1c</th><th class="num">SoC 8c</th><th class="num">SoC 28c</th><th class="num">NoC 代理</th><th class="num">Storage 代理</th><th class="num">容量代理</th></tr>
 {measured_table()}
 </table>
 <p class="small">SoC 1c/8c/28c 均为热地址、1 轮、32 块；容量代理为扫描 − 热地址。capacity 为空表示该算子未做 64 块容量扫描。</p>
+<h3>2.1 这些实测数据用什么工具测量</h3>
+<div class="note">
+<b>直接回答：</b>第 2 节的耗时来自直接运行在 Ascend 950PR 上的 <b>Ascend C 探针</b>，由 <b>AscendCL 的 device event</b> 计时；设备健康、进程、SKU 和频率用 <code>npu-smi</code> 检查；第 3.1 节的管道占用用 CANN 的 <code>msprof</code> 采集；第 3.2／3.3 节的阶段时间线用 <code>trace_probe.asc</code> 中的 <code>GetSystemCycle()</code>（SYS_CNT）时间戳，经校准换算为 ns。NoC、Storage、容量三个“代理”<b>没有</b>对应的物理 NoC / L2 硬件计数器，它们都由整次 kernel 的 event 总时延相减得到。
+</div>
+<table>
+<tr><th>实测内容</th><th>工具 / 接口</th><th>作用与计时边界</th></tr>
+<tr><td>第 2 节整次时延与差分、第 4 节 CV 时延</td><td><code>layer_probe.asc</code> / <code>cv_probe</code>，Ascend C kernel；AscendCL <code>aclrtRecordEvent</code> 与 <code>aclrtEventElapsedTime</code></td><td>kernel 在 NPU 上执行；每个配置 5 次预热 + 21 次正式 event 采样，取算术平均。计时窗口覆盖设备端一次 kernel 执行，主机端参数准备、buffer 初始化和结果回读在窗口之外。</td></tr>
+<tr><td>设备是否空闲、SKU、频率</td><td><code>npu-smi info</code>、<code>npu-smi info -t board -i</code></td><td>测量前确认设备、进程和 <code>curFreq</code>；卡 2 通过 5 次预热升频到标称状态。它不产生第 2 节的耗时数值。</td></tr>
+<tr><td>第 3.1 节管道占用</td><td><code>msprof --aic-metrics=PipeUtilization</code></td><td>AIV 显示 Vector / MTE2 / MTE3 / Scalar，AIC 显示 MAC / MTE1 / MTE2 / Fixpipe / Scalar；这是 profiler 的管道占用，不是逐周期时间线。</td></tr>
+<tr><td>第 3.2／3.3 节阶段时间线</td><td><code>trace_probe.asc</code> 的 <code>GetSystemCycle()</code>，即 SYS_CNT</td><td>1 核、4 tile、扫描地址；每阶段后插入 <code>PipeBarrier</code> 再打时间戳。两次校准循环估计 ticks/µs，阶段时间包含阶段后的 barrier，并被强制串行化。</td></tr>
+</table>
+<p class="small">主要代码与产物：<a href="layer_probe.asc">layer_probe.asc</a>（AIV/AIC 探针，连跑 21 个 event 并回读校验）、<a href="collect.py">collect.py</a>（设备门禁与调用）、<a href="layers.py">layers.py</a>（均值、差分与误差）、<a href="layer_measured.csv">layer_measured.csv</a>（90 个配置 × 21 条正式样本 = 1890 行）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 结果）、<a href="trace_ticks.csv">trace_ticks.csv</a> 与 <a href="trace_calibration.csv">trace_calibration.csv</a>（SYS_CNT 时间戳与校准）。</p>
+
+<h3>2.2 每个实测列怎么算、包含哪些时间</h3>
+<p>记 <code>T(n, tiles, hot, op, rounds)</code> 为某个配置 21 次设备 event 的算术平均值，单位 µs。第 2 节所有列都是这个 <code>T</code> 的均值或均值之差；<b>不是</b>一次直接测量的“物理层耗时”。</p>
+<table>
+<tr><th>列</th><th>计算式</th><th>包含哪些时间</th><th>不包含 / 注意</th></tr>
+<tr>
+<td><b>Core/tile/round</b></td>
+<td><code>(T(1,32,hot,op,17) − T(1,32,hot,op,1)) / (16×32)</code></td>
+<td>只保留额外的 16 轮、32 个 tile 的增量：每轮一次的 Vector 计算（AIV）或 <code>Mmad</code>（AIC），以及这一轮的 <code>PipeBarrier</code>。复合算子如 sigmoid 的一轮包含多条向量指令和指令间的 barrier。</td>
+<td>不包含 launch、MTE2 读、MTE3 / Fixpipe 写、每 tile 固定 barrier、AIC 的 L1→L0 stage 和尾部；<code>copy</code> 没有计算循环、不测 17 轮，因此该列为空。</td>
+</tr>
+<tr>
+<td><b>SoC 1c / 8c / 28c</b></td>
+<td><code>T(1/8/28, 32, hot, op, 1)</code></td>
+<td>使用 n 个核、32 个 tile、1 轮时，整次 kernel 的设备端总时延：包含启动/调度、MTE2 读、Vector / Cube 计算、MTE3 或 Fixpipe 写、barrier、共享 NoC / HBM 排队以及核间尾部等待。</td>
+<td>不是每核时间，也不是将 n 个 1 核时延相加；核数越多总时延不会按核数成倍增加。主机端准备、回读和校验不计入。</td>
+</tr>
+<tr>
+<td><b>NoC 代理</b></td>
+<td><code>T(8,32,hot,1) − T(1,32,hot,1)</code></td>
+<td>在同一算子、热地址、32 tile、1 轮下，从 1 核增加到 8 核时整次 kernel 多出的时间。包含新增 7 个核自己的读 / 写 / 发射开销，以及它们对共享端口、链路和 HBM 队列的竞争。</td>
+<td>不是纯 NoC 路由器时间，也没有读取 NoC 计数器；它还包含随核数变化的尾部与 launch 差异。数值很小或为负时只说明差分接近测量噪声。</td>
+</tr>
+<tr>
+<td><b>Storage 代理</b></td>
+<td><code>T(28,32,scan,1) − T(28,32,hot,1)</code></td>
+<td>固定 28 核、32 tile、1 轮，只把“每 tile 复用同一地址块”的 hot 换成“每 tile 新地址”的 scan；包含工作集扩大后的 L2 复用下降、外部访存增加和共享存储排队等待。</td>
+<td>不是逐缓存行 miss 时间，也不是纯 L2 或纯 HBM 时间；scan 还会带来首次访问新数据的 compulsory miss 等地址模式影响。</td>
+</tr>
+<tr>
+<td><b>容量代理</b></td>
+<td><code>T(n,64,scan,1) − T(n,64,hot,1)</code>；n=56 时 op 为 <code>sub</code> / <code>copy</code>，n=28 时 op 为 <code>bmm128x128x64</code></td>
+<td>在高核数 × 64 tile 下，scan 相对 hot 的整次 kernel 时延增量；包含工作集大到跨过模型容量包络后增加的额外访存、HBM 排队、暴露等待和尾部。</td>
+<td>不是容量本身，也不是 L2 miss 计数器；其它算子没有做该配置，表格留空表示未测，不是 0。</td>
+</tr>
+</table>
+<p>例（当前数据）：<code>abs</code> 的 <code>T(1,32,hot,abs,1)=23.848 µs</code>、<code>T(1,32,hot,abs,17)=86.723 µs</code>，所以 Core = (86.723−23.848)/(16×32) = 0.1228 µs/(tile·round)；NoC 代理 = 26.467−23.848 = 2.619 µs；Storage 代理 = 27.798−27.108 = 0.690 µs。<code>sub</code> 在 56×64 下 scan 250.365 µs、hot 74.374 µs，容量代理 = 175.991 µs。</p>
+<p class="small">所以这些列<b>不能相加</b>：Core 是每 tile 每轮的增量，SoC 是整次 kernel 总时延，NoC / Storage / 容量是不同配置之间的差分；<code>Core×tiles×rounds</code> 远小于 SoC 是正常的，因为读、写、启动、barrier 和尾部都不在 Core 里。</p>
+
+<h3>2.3 PipeBarrier 的时间是什么</h3>
+<p><code>PipeBarrier&lt;PIPE_ALL&gt;()</code> 是 Ascend C 的<b>流水同步</b>指令：它要求此前已发出的所有流水线指令执行完成，后面的指令才能继续推进；它本身不做算术也不搬数据。因此它的“时间”不是固定的硬件延迟，而是<b>等待已经在流水中的操作排空的时间 + 同步本身的开销</b>，会随前面排队的 Vector / MTE / Cube 工作而变化。</p>
+<ul>
+<li>它会让本来可以重叠的流水线阶段变成串行；生产 kernel 如果减少不必要的全流水 barrier，往往能释放并行度。</li>
+<li>本页的实测中，<code>layer_probe.asc</code> 在每轮计算后执行 <code>PipeBarrier&lt;PIPE_ALL&gt;()</code>，因此 2.2 的 Core 差分包含每轮末尾的 barrier；复合算子内部还有额外的 barrier。</li>
+<li><code>trace_probe.asc</code> 在每个阶段后放 barrier 再打 SYS_CNT 时间戳，因此 3.2／3.3 的阶段区间也包含该阶段后的 barrier，而且整个时间线是被强制串行化的，不能当作生产 kernel 的重叠流水。</li>
+<li>配置文件 <code>pr9579.json</code> 里的 <code>barrier_ns=20</code> 是 MultiSim 模型中的一个<b>标定常数</b>，用来近似阶段切换的同步成本；它不是本页对 <code>PipeBarrier</code> 指令单独计时得到的物理数值。当前数据集没有“只测 barrier”的隔离实验；要单独得到它，需要成对运行带 / 不带 barrier 的 kernel，或把时间戳紧贴 barrier 前后。</li>
+</ul>
+
+<h3>2.4 “工作集跨过容量包络后，scan 相对 hot 增加的耗时”是什么意思</h3>
+<p><b>工作集</b>是 kernel 实际需要访问的不同数据量。探针里 <code>hot=1</code> 时每个核反复使用自己固定的同一块 32 KiB 数据；<code>hot=0</code>（scan）时每个 tile 访问新地址，所以核数和 tile 数越大，所有核合起来需要访问的不同数据越多。</p>
+<p><b>容量包络</b>是 MultiSim 对 L2 驻留能力的经验描述：L2 配置为 128 MiB，但模型不是“到 128 MiB 就硬切换”，而是用工作集 <code>WS</code>、L2 容量和拟合系数 C、p 给出 resident / streaming 两种服务情形的权重 <code>w = 1 / (1 + (C·L2/WS)^p)</code>。这个渐变的有效容量范围就是本页所说的“容量包络”。AIV 和 AIC 使用各自的 C、p；它属于模型假设和拟合，不是已测得的物理 L2 曲线。</p>
+<p>因此，“工作集跨过容量包络后，scan 相对 hot 增加的耗时”指的是：在<b>相同核数、相同 64 个 tile、相同轮数</b>下，分别跑 scan 和 hot 两次，<code>T(scan) − T(hot)</code> 多出来的那部分时间。它近似反映“工作集从能反复驻留、复用，变成需要不断取新数据并排出旧数据”之后，额外付出的访存和排队成本。</p>
+<table>
+<tr><th>配置</th><th class="num">hot µs</th><th class="num">scan µs</th><th class="num">scan − hot µs</th><th class="num">模型工作集 hot / scan</th></tr>
+<tr><td><code>sub</code> 56×64</td><td class="num">74.374</td><td class="num">250.365</td><td class="num">175.991</td><td class="num">5.25 / 336 MiB</td></tr>
+<tr><td><code>copy</code> 56×64</td><td class="num">42.115</td><td class="num">158.256</td><td class="num">116.141</td><td class="num">3.5 / 224 MiB</td></tr>
+<tr><td><code>bmm128x128x64</code> 28×64</td><td class="num">70.134</td><td class="num">103.269</td><td class="num">33.136</td><td class="num">2.19 / 140 MiB</td></tr>
+</table>
+<p>这些工作集是 MultiSim 模型的 footprint 估计，不是从硬件计数器读出的 cache 占用；<code>hot</code> 和 <code>scan</code> 的差别也不止“容量”一项（还有新地址的首次访问、地址映射、HBM 队列、运行噪声等），所以该差分只能<b>近似</b>容量效应，不能解释为某个物理 L2 miss 延迟或容量阈值。</p>
+
+<h3>2.5 其它实测字段的计时窗口</h3>
+<table>
+<tr><th>字段 / 章节</th><th>如何得到</th><th>包含哪些时间</th></tr>
+<tr><td>3.1 节“任务 µs”和管道数值</td><td><code>msprof --aic-metrics=PipeUtilization</code> 的 task duration 和各 pipe busy time</td><td>一次 profiling task 的时长；Vector、MTE2、MTE3、Scalar、MAC、MTE1、Fixpipe 等各自的占用时间。各 pipe 可以重叠，条形按这些时间之和归一，所以条形比例不是墙钟时间比例，管道数值之和也可能大于任务时长。它和第 2 节 21 次 event 的统计窗口不是同一个口径。</td></tr>
+<tr><td>3.2／3.3 节实测阶段时间线</td><td><code>trace_probe.asc</code> 的 SYS_CNT tick；用 2048 / 8192 次校准循环的斜率换算 ticks/µs（约 1 GHz）</td><td>1 核、4 tile、scan 的 read / compute / write（AIC 还有 MTE1、MAC）阶段区间；每段包含阶段后的 <code>PipeBarrier</code>，且被强制串行化。</td></tr>
+<tr><td>第 4 节 CV 实测 µs</td><td><code>cv_probe</code> 的 MIX kernel，AscendCL device event；5 预热 + 21 采样</td><td>1 / 8 / 28 blocks、4 tiles、scan 时，单个 MIX kernel 内的 AIC GEMM、跨核 flag 交接和 AIV 激活的完整设备时延。</td></tr>
+<tr><td>第 2 节的差分列</td><td>同批 <code>layer_measured.csv</code> 的 21 次均值，再由 <code>layers.py</code> 相减</td><td>只有两组已测总时延的差；除 Core 外都保留完整的 launch、访存、计算、barrier、共享竞争和尾部，绝对值之间的差异才是代理量。</td></tr>
+</table>
+<div class="note"><b>一句话：</b>第 2 节所有列都来自同一个实测 <code>T</code>；SoC 是整次 kernel 总时延，Core 是每 tile 每轮的计算增量，NoC / Storage / 容量是不同配置的差分代理，彼此不能相加。PipeBarrier 是流水同步的等待，不是固定时延；模型中的 20 ns 是标定参数，不是本页直接测出的 PipeBarrier 时间。</div>
 </section>
 
 <section>
@@ -467,9 +675,7 @@ a{{color:#0f766e}}
 <table><tr><th>算子</th><th class="num">任务 µs</th><th>管道构成</th><th>数值</th></tr>{pipe_table(aiv_rows)}</table>
 <h3>3.2 实测时间戳流水与对应仿真流水</h3>
 <p>实测流水由 <code>trace_probe.asc</code> 在设备上用 <code>GetSystemCycle()</code> 记录：1 核、4 tile、扫描地址，每阶段前后插入 <code>PipeBarrier</code> 以保证时间戳落在阶段边界。两次校准循环（2048 / 8192 次 UB 内 Sub）得到 <b>{ticks_per_us:.1f} ticks/µs</b>（约 1 GHz，1 tick ≈ 1 ns）。因此实测阶段区间包含 barrier 时间，且是<b>串行化的阶段时间线</b>；它不是生产内核的重叠流水。仿真面板为同一算子、1 核、4 tile、scan 地址的事件日历，按首个读阶段对齐；仿真灰色区是显式 barrier/DMA，AIC 的计算区拆成 MTE1 + MAC + barrier。</p>
-<figure><img src="trace_compare_aiv_sub.svg" alt="AIV sub 实测与仿真流水"><figcaption>图 1　AIV <code>sub</code>：上=实测 SYS_CNT 时间戳，下=仿真事件日历。蓝=读/MTE2，橙=计算，绿=写/MTE3，灰=barrier/DMA；AIC 的 MTE1 为紫色。</figcaption></figure>
-<figure><img src="trace_compare_aiv_sigmoid.svg" alt="AIV sigmoid 实测与仿真流水"><figcaption>图 2　AIV <code>sigmoid</code>：同一层级。计算阶段明显变长，读/写仍由 MTE2/MTE3 承担。</figcaption></figure>
-<figure><img src="trace_compare_aic.svg" alt="AIC bmm128x128x64 实测与仿真流水"><figcaption>图 3　AIC <code>bmm128x128x64</code>：实测阶段为 MTE2 / MTE1 / MAC / Fixpipe；仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。</figcaption></figure>
+{pipeline_figures}
 <h3>3.3 阶段平均耗时对照（ns / tile）</h3>
 <p>下表为 4 个 tile 的平均值。实测列含该阶段后的 barrier；仿真列不含灰色 barrier/DMA，因此应结合图中灰色间隔阅读。AIC 的 MTE1/MAC 在仿真中由模型参数拆出。</p>
 <table><tr><th>案例</th><th>阶段</th><th class="num">实测 ns</th><th class="num">仿真 ns</th><th class="num">差 (实测−仿真)</th></tr>
@@ -478,8 +684,19 @@ a{{color:#0f766e}}
 <p class="small">层级对应：AIV read = MTE2（GM/NoC/UB 侧），compute = Vector（核/执行单元），write = MTE3（UB→GM）；AIC read = MTE2（GM→L1），MTE1 = L1→L0，MAC = Cube，write = Fixpipe。单位与阶段定义在实测和仿真之间一致；差异主要来自时间戳探针的 barrier 产物、模型对 MTE1/写回的固定开销估计，以及真实流水重叠。</p>
 </section>
 
+<section id="cv">
+<h2>4. CV 融合算子（AIC+AIV 单 kernel）</h2>
+<p>新增 5 个 CV 融合算子：<code>cv_mm_add</code> / <code>cv_mm_relu</code> / <code>cv_mm_sigmoid</code> / <code>cv_mm_tanh</code> / <code>cv_mm_silu</code>。它们使用 <code>KERNEL_TYPE_MIX_AIC_1_2</code>：每个 block 含 1 个 AIC 和 2 个 AIV；AIC 先做 128×128×64 GEMM 写入 GM 临时区，通过 <code>CrossCoreSetFlag/WaitFlag</code> 交给两个 AIV，各自处理结果的一半行并执行对应 Vector 激活后写回。5 次预热 + 21 次设备事件采样，blocks = 1 / 8 / 28，tiles = 4，扫描地址，卡 2。</p>
+<p>仿真拆成 AIC / AIV 两段：AIC 用 <code>predict(bmm128x128x64, blocks, 4)</code>；AIV 用 <code>predict(act, 2, 2)</code>，即单 block 的 2 个 AIV 各承担 2 个满 tile 等价工作量。表中“融合仿真”为 AIC + AIV 单块；<code>cv_mm_add</code> 的 AIV 读写形状用 <code>sub</code> 的 <code>vector_cost</code> 代理。另列“AIV 全核”<code>predict(act, 2*blocks, 2)</code> 作为跨 block 竞争估计。</p>
+<table><tr><th>算子</th><th class="num">blocks</th><th class="num">实测 µs</th><th class="num">AIC µs</th><th class="num">AIV 单块 µs</th><th class="num">融合仿真 µs</th><th class="num">误差</th><th class="num">AIV 全核 µs</th><th class="num">全核误差</th></tr>
+{cv_rows}
+</table>
+<p class="small">单块 AIV 模型 MAPE {cv_mape:.2f}%，全核 AIV 竞争模型 MAPE {cv_all_mape:.2f}%；1/8/28 blocks 首末 block 的 GEMM+激活结果与 CPU LUT 参考一致（max abs error {cv_max_err:.3g}）。实测 CV 总时延从 1 block 到 28 blocks 增长约 0.3–0.8 µs，说明当前融合 kernel 的 AIV 阶段对 block 数的增长贡献较小；全核 AIV 模型在高 blocks 明显高估，后续应单独标定 CV 混合任务的 AIV 竞争/服务项。</p>
+<div class="note"><b>当前边界：</b>这是一批单 kernel CV 基线，AIC 与 AIV 是块内顺序执行（AIC 全部 tile 完成后 AIV 再执行），尚未做逐 tile 的跨核流水重叠；因此不能把本节的融合时延当作优化后的 CV 流水上限。AIC 读取/写回 GM 和 AIV 的读写已在两段模型中分别计入。</div>
+</section>
+
 <section>
-<h2>4. 仿真与实测误差</h2>
+<h2>5. 仿真与实测误差</h2>
 <p>SoC 总时延共 {len(soc)} 个配置，整体 MAPE {mape(soc):.2f}%；AIV {mape(aiv):.2f}%（{len(aiv)} 个），AIC 形状 {mape(aic):.2f}%（{len(aic)} 个）。Core 列是新一轮校准后的核耗时误差；AIV 通过 <code>vector_cost</code> 拟合，AIC 形状没有重新拟合固定参数。</p>
 <table><tr><th>算子</th><th class="num">SoC 配置</th><th class="num">SoC MAPE %</th><th class="num">Core 误差 %</th><th class="num">NoC 误差 µs</th><th class="num">Storage 误差 µs</th><th class="num">容量误差 µs</th></tr>
 {summary_table()}
@@ -492,7 +709,7 @@ a{{color:#0f766e}}
 </section>
 
 <section>
-<h2>5. 误差来源分析</h2>
+<h2>6. 误差来源分析</h2>
 <h3>AIV：核成本已对齐，系统级残余来自共享尾部与容量代理</h3>
 <ul>
 <li>13 个含计算的新 AIV 算子的 Core 误差约 0（<code>vector_cost</code> 由 1 核 17 轮差分拟合，属于校准集）；系统级 60 个 SoC 配置的 MAPE 为 {mape(aiv):.2f}%。</li>
@@ -510,35 +727,43 @@ a{{color:#0f766e}}
 </section>
 
 <section>
-<h2>6. 本轮优化内容</h2>
+<h2>7. 本轮优化内容</h2>
 <ul>
 <li><b>算子覆盖：</b><code>extended.py</code> 新增 14 个 AIV 算子与 3 个 AIC 形状；<code>layer_probe.asc</code> 实现对应 Ascend C 核与逐元素校验。</li>
 <li><b>校准：</b>用 1 核 17 轮差分拟合新 AIV 算子的 <code>vector_cost</code>，写入 <code>pr9579.json</code>；AIC 新形状沿用现有形状公式。</li>
 <li><b>hot / scan：</b><code>Stream</code> / <code>predict</code> 增加 <code>hot</code> 参数；热地址工作集按每核单份缓冲计算，便于同实测容量扫描对照。</li>
 <li><b>设备门禁：</b><code>collect.py</code> 增加 <code>--device</code> 锁卡；本轮据此避开 100 MHz 的卡 1。</li>
 <li><b>测量流水：</b>新增 <code>layer_measured.csv</code>（21 样本原始行）、<code>layer_pipeline.csv</code>（msprof 管道占用）、<code>trace_probe.asc</code> / <code>trace_ticks.csv</code> / <code>trace_calibration.csv</code>（SYS_CNT 实测时间戳）、<code>layers.py</code> / <code>layer_report.py</code>；本页和流水 SVG 可复现。</li>
+<li><b>CV 融合：</b>新增 <code>cv_probe_kernel.cpp</code> / <code>cv_probe_host.cpp</code> / <code>build_cv.sh</code>，用 <code>KERNEL_TYPE_MIX_AIC_1_2</code> 实现 <code>cv_mm_add</code> 等 5 个 AIC+AIV 单 kernel 算子；AIC 写 GM 临时区，<code>CrossCoreSetFlag/WaitFlag</code> 交给两个 AIV，再按行做 Vector 激活。</li>
+<li><b>交互流水：</b><code>layer_report.py</code> 为流水 SVG 增加滚轮缩放、拖动平移、双击 / 按钮重置；三张 AIV/AIC 对照图均可独立缩放。</li>
 <li><b>预留：</b><code>multisim.py</code> 与 <code>extended.py</code> 支持可选 <code>mmad_issue_cycles</code>，默认 0；本轮不改变已验证基线。</li>
 </ul>
 <table><tr><th>新增 vector_cost</th><th class="num">值</th></tr>{vector_rows}</table>
-<div class="note"><b>回归：</b>在同一服务器上用当前配置重跑 <code>validate</code>、<code>validate --blind</code>、<code>extended --check</code>、<code>cvbench --test</code> 和 <code>report</code>，输出的数值与提交版本一致（Git 只看到 CSV 行尾差异）；说明新增算子 / hot / 扫描扩展没有改变原有 49 / 52 / 34 / 51 / 51 / 192 路径。30 项 Python 测试通过。</div>
+<div class="note"><b>回归：</b>在同一服务器上用当前配置重跑 <code>validate</code>、<code>validate --blind</code>、<code>extended --check</code>、<code>cvbench --test</code> 和 <code>report</code>，输出的数值与提交版本一致（Git 只看到 CSV 行尾差异）；说明新增算子 / hot / 扫描扩展没有改变原有 49 / 52 / 34 / 51 / 51 / 192 路径。31 项 Python 测试通过。</div>
 <p class="small">其余配置（端口、链路、tail、exposed、cv_service、原有 vector_cost）未改动；AIC 新形状按现有参数预测。</p>
 </section>
 
 <section>
-<h2>7. 复现</h2>
+<h2>8. 复现</h2>
 <pre># 在 950PR 服务器，使用 1650 MHz 卡 2
 source /usr/local/Ascend/cann-9.1.0/set_env.sh
 bisheng -O2 --npu-arch=dav-3510 layer_probe.asc -o layer -lascendcl -lruntime -lstdc++ -lm
 python3 collect.py layer --device 2
 bisheng -O2 --npu-arch=dav-3510 trace_probe.asc -o trace_probe -lascendcl -lruntime -lstdc++ -lm
 ./trace_probe 2          # 写出 trace_ticks.csv / trace_calibration.csv
+bash build_cv.sh
+./cv_probe 2             # 写出 cv_measured.csv / cv_validation.csv
 
 # 生成误差与报告（仓库根目录）
 python layers.py
+python cv_analyze.py
 python layer_report.py</pre>
-<p>产物：<a href="layer_measured.csv">layer_measured.csv</a>（1890 行原始样本）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 管道占用）、<a href="trace_ticks.csv">trace_ticks.csv</a>、<a href="trace_calibration.csv">trace_calibration.csv</a>、<a href="layer_results.csv">layer_results.csv</a>、<a href="layer_summary.csv">layer_summary.csv</a>、<a href="trace_compare_aiv_sub.svg">AIV sub 对照</a>、<a href="trace_compare_aiv_sigmoid.svg">AIV sigmoid 对照</a>、<a href="trace_compare_aic.svg">AIC 对照</a>。</p>
+<p>产物：<a href="layer_measured.csv">layer_measured.csv</a>（{len(measured)} 行）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>、<a href="trace_ticks.csv">trace_ticks.csv</a>、<a href="trace_calibration.csv">trace_calibration.csv</a>、<a href="cv_measured.csv">cv_measured.csv</a>（{len(cv_raw)} 行）、<a href="cv_validation.csv">cv_validation.csv</a>、<a href="cv_summary.csv">cv_summary.csv</a>、<a href="layer_results.csv">layer_results.csv</a>、<a href="layer_summary.csv">layer_summary.csv</a>、<a href="trace_compare_aiv_sub.svg">AIV sub 对照</a>、<a href="trace_compare_aiv_sigmoid.svg">AIV sigmoid 对照</a>、<a href="trace_compare_aic.svg">AIC 对照</a>。</p>
 <p class="small">参考格式：<a href="https://github.com/wang-chonghao/GTSim/tree/main/result">GTSim result</a> 的按算子/逐 tile 报告组织方式；本页数据来自 950PR 9579 实机，不是 GTSim 结果。</p>
 </section>
+<script>
+{ZOOM_JS}
+</script>
 '''
     (ROOT / 'layer_report.html').write_text(html, encoding='utf-8')
     print('wrote layer_report.html')

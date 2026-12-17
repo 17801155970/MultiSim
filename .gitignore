@@ -15,3 +15,6 @@ cv_test
 layer
 layer_probe
 trace_probe
+cv_probe
+cv_probe_kernel.o
+mix_test*

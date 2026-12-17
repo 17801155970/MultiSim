@@ -260,3 +260,17 @@ class Features(unittest.TestCase):
         s, phases = trace_case(C, 'sub', cores=1, tiles=4, hot=1)
         self.assertEqual(len(phases), 8)
         self.assertLess(phases[(0, 0)][0], phases[(0, 1)][0])
+
+    def test_cv_summary(self):
+        with (ROOT / 'cv_summary.csv').open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 15)
+        self.assertEqual({r['op'] for r in rows},
+                         {'cv_mm_add', 'cv_mm_relu', 'cv_mm_sigmoid',
+                          'cv_mm_tanh', 'cv_mm_silu'})
+        self.assertEqual({int(r['blocks']) for r in rows}, {1, 8, 28})
+        self.assertLess(max(abs(float(r['err_block_pct'])) for r in rows), 10)
+        with (ROOT / 'cv_validation.csv').open(newline='') as f:
+            validation = list(csv.DictReader(f))
+        self.assertTrue(validation)
+        self.assertLessEqual(max(float(r['max_abs_err']) for r in validation), 1e-6)

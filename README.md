@@ -17,11 +17,15 @@
 
 ## 分层算子实测（2026-12-17）
 
-[报告](layer_report.html) · [21 样本原始计时](layer_measured.csv) · [msprof 管道占用](layer_pipeline.csv) · [仿真对比](layer_results.csv) · [逐算子汇总](layer_summary.csv) · [实测/仿真流水 AIV](trace_compare_aiv_sub.svg) · [AIC](trace_compare_aic.svg)
+[报告](layer_report.html) · [21 样本原始计时](layer_measured.csv) · [msprof 管道占用](layer_pipeline.csv) · [仿真对比](layer_results.csv) · [逐算子汇总](layer_summary.csv) · [实测/仿真流水 AIV](trace_compare_aiv_sub.svg) · [AIC](trace_compare_aic.svg) · [CV 融合](layer_report.html#cv)
 
-本轮新增 14 个 AIV 算子（abs / relu / neg / log / sqrt / reciprocal / sigmoid / tanh / silu / sub / div / max / min / copy）与 3 个 AIC 形状（128×128×64、64×128×128、128×256×64）。每个配置预热 5 次、记录 21 次取平均；共 90 个配置、1890 条正式样本。新 SoC 配置 MAPE 6.59%，其中 AIV 5.97%、AIC 新形状 9.26%。卡 1 在 100 MHz 下结果慢约 16 倍，本轮固定用卡 2（`collect.py --device 2`），并用原 `extended` 基线交叉核对。
+本轮新增 14 个 AIV 算子（abs / relu / neg / log / sqrt / reciprocal / sigmoid / tanh / silu / sub / div / max / min / copy）、3 个 AIC 形状（128×128×64、64×128×128、128×256×64）和 5 个 AIC+AIV CV 融合算子（mm+add / mm+relu / mm+sigmoid / mm+tanh / mm+silu）。每个配置预热 5 次、记录 21 次取平均；共 105 个配置、2205 条正式样本。新 AIV/AIC SoC 配置 MAPE 6.59%，其中 AIV 5.97%、AIC 新形状 9.26%；CV 单块模型 MAPE 3.73%。卡 1 在 100 MHz 下结果慢约 16 倍，本轮固定用卡 2（`collect.py --device 2`），并用原 `extended` 基线交叉核对。
 
-`layer_pipeline.csv` 是 CANN `msprof --aic-metrics=PipeUtilization` 的 1 核结果；`layer_report.html` 用实测管道占比、SYS_CNT 时间戳实测阶段流水和模型事件流水展示同一层级。`trace_probe.asc` 用 `GetSystemCycle()` 记录 AIV 的读/计算/写和 AIC 的 MTE2/MTE1/MAC/Fixpipe 阶段；校准约 1 GHz（1 tick ≈ 1 ns），阶段间以 `PipeBarrier` 同步，因此实测时间线是串行化阶段时间线。`layer_report.html` 同时给出同算子的仿真流水和 `trace_compare_*.svg` 对照图。新增算子的 `vector_cost` 已写入 `pr9579.json`；`Stream` / `predict` 支持 `hot`，并预留 `mmad_issue_cycles` 参数（默认 0，本轮不改已验证基线）。详见报告第 5 节误差来源与第 6 节优化内容。
+`layer_pipeline.csv` 是 CANN `msprof --aic-metrics=PipeUtilization` 的 1 核结果；`layer_report.html` 用实测管道占比、SYS_CNT 时间戳实测阶段流水和模型事件流水展示同一层级。`trace_probe.asc` 用 `GetSystemCycle()` 记录 AIV 的读/计算/写和 AIC 的 MTE2/MTE1/MAC/Fixpipe 阶段；校准约 1 GHz（1 tick ≈ 1 ns），阶段间以 `PipeBarrier` 同步，因此实测时间线是串行化阶段时间线。`layer_report.html` 同时给出同算子的仿真流水和 `trace_compare_*.svg` 对照图；流水图支持滚轮缩放、拖动平移、双击/按钮重置。
+
+CV 融合部分新增 `cv_probe_kernel.cpp` / `cv_probe_host.cpp` / `build_cv.sh`：`KERNEL_TYPE_MIX_AIC_1_2` 单 kernel 中 AIC 做 128×128×64 GEMM，写 GM 临时区后通过 `CrossCoreSetFlag/WaitFlag` 交给两个 AIV，按行做 Add/ReLU/Sigmoid/Tanh/SiLU。blocks=1/8/28，tiles=4；1/8/28 blocks 首末 block 与 CPU LUT 参考一致。CV 段为块内顺序 AIC→AIV，尚未做逐 tile 跨核流水重叠。原始样本和汇总见 `cv_measured.csv` / `cv_summary.csv`。
+
+新增算子的 `vector_cost` 已写入 `pr9579.json`；`Stream` / `predict` 支持 `hot`，并预留 `mmad_issue_cycles` 参数（默认 0，本轮不改已验证基线）。详见报告第 6 节误差来源与第 7 节优化内容。
 
 回归验证：重跑原有 `validate`、`validate --blind`、`extended --check`、`cvbench --test` 和 `report`，输出数值与提交版本一致（仅 CSV 行尾差异）；新增扩展没有改变原有 49 / 52 / 34 / 51 / 51 / 192 路径。
 
@@ -32,7 +36,10 @@ bisheng -O2 --npu-arch=dav-3510 layer_probe.asc -o layer -lascendcl -lruntime -l
 python3 collect.py layer --device 2
 bisheng -O2 --npu-arch=dav-3510 trace_probe.asc -o trace_probe -lascendcl -lruntime -lstdc++ -lm
 ./trace_probe 2
+bash build_cv.sh
+./cv_probe 2
 python layers.py
+python cv_analyze.py
 python layer_report.py
 ```
 
@@ -40,7 +47,7 @@ python layer_report.py
 
 [测试设计、参数、误差和复现命令](CV.md) · [独立验证](cv_test_summary.csv) · [逐组结果](cv_test_results.csv)
 
-新增 192 组设备测试，开发和验证各 96 组。在 24 个独立核数与块数组合上，双流 MAPE 从 15.94% 降至 5.15%，串行从 6.54% 降至 3.24%，加速比从 9.28% 降至 4.58%。30 项 Python 测试通过。当前 17 场景的两套历史结果已用新参数回归，MAPE 为 4.10% 和 4.94%。下方记录为此前版本的评估。
+新增 192 组设备测试，开发和验证各 96 组。在 24 个独立核数与块数组合上，双流 MAPE 从 15.94% 降至 5.15%，串行从 6.54% 降至 3.24%，加速比从 9.28% 降至 4.58%。31 项 Python 测试通过。当前 17 场景的两套历史结果已用新参数回归，MAPE 为 4.10% 和 4.94%。下方记录为此前版本的评估。
 
 ## 上一版设备测试和功能覆盖
 
