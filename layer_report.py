@@ -44,8 +44,16 @@ TIME_JS = """
     var d = TRACE[key];
     if(!d) return;
     var ctx = canvas.getContext('2d');
-    var H = 330, L = 64, R = 16, TOP1 = 28, TOP2 = 168, ROW = 25, AXIS = 292;
+    var L = 80, R = 16, ROW = 12, GROUP = 20, TOP1 = 36, TOP2 = 0, AXIS = 0, H = 330;
     var W = 900, viewStart = 0, viewEnd = d.max_us || 1, dragging = null;
+    function panelHeight(groups){
+      var h = 0;
+      for(var i = 0; i < groups.length; i++) h += GROUP + groups[i].rows.length * ROW;
+      return h;
+    }
+    TOP2 = TOP1 + panelHeight(d.measured) + 26;
+    AXIS = TOP2 + panelHeight(d.sim) + 10;
+    H = AXIS + 36;
     var figure = canvas.closest('figure');
     var rangeEl = figure ? figure.querySelector('.timerange') : null;
     var bar = figure ? figure.querySelector('.timebar') : null;
@@ -67,41 +75,40 @@ TIME_JS = """
       canvas.style.height = H + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    function panel(top, title, data, gaps){
+    function panel(top, title, groups){
       ctx.fillStyle = '#0f172a';
       ctx.font = font(12, '700');
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       ctx.fillText(title, L, top - 10);
-      var tiles = Object.keys(data).map(Number).sort(function(a,b){ return a - b; });
-      for(var k = 0; k < tiles.length; k++){
-        var t = tiles[k], y = top + k * ROW;
-        ctx.font = font(11, '400');
-        ctx.fillStyle = '#334155';
+      var y = top;
+      for(var gi = 0; gi < groups.length; gi++){
+        var g = groups[gi];
+        ctx.fillStyle = '#eef4f8';
+        ctx.fillRect(0, y, W, GROUP);
+        ctx.fillStyle = COLORS[g.stage] || '#334155';
+        ctx.fillRect(8, y + 4, 3, GROUP - 8);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = font(11, '700');
         ctx.textAlign = 'left';
-        ctx.fillText('tile ' + t, 8, y + 14);
-        if(gaps && gaps[t]){
-          for(var j = 0; j < gaps[t].length; j++){
-            var ga = gaps[t][j][0], gb = gaps[t][j][1];
-            if(gb <= ga) continue;
-            var gx0 = Math.max(L, X(ga)), gx1 = Math.min(W - R, X(gb));
-            if(gx1 > gx0){
-              ctx.fillStyle = COLORS.barrier;
-              ctx.globalAlpha = 0.72;
-              ctx.fillRect(gx0, y + 2, Math.max(1, gx1 - gx0), 18);
-              ctx.globalAlpha = 1;
+        ctx.fillText(g.label, 18, y + GROUP - 6);
+        y += GROUP;
+        for(var ri = 0; ri < g.rows.length; ri++){
+          var row = g.rows[ri];
+          ctx.fillStyle = '#334155';
+          ctx.font = font(10, '400');
+          ctx.textAlign = 'left';
+          ctx.fillText(row.label, 28, y + ROW - 3);
+          for(var bi = 0; bi < row.bars.length; bi++){
+            var bar = row.bars[bi];
+            var bx0 = Math.max(L, X(bar.start));
+            var bx1 = Math.min(W - R, X(bar.end));
+            if(bx1 > bx0){
+              ctx.fillStyle = COLORS[g.stage] || '#334155';
+              ctx.fillRect(bx0, y + 2, Math.max(1, bx1 - bx0), ROW - 5);
             }
           }
-        }
-        for(var si = 0; si < d.stages.length; si++){
-          var st = d.stages[si];
-          var span = data[t] ? data[t][st] : null;
-          if(!span || span[1] <= span[0]) continue;
-          var bx0 = Math.max(L, X(span[0])), bx1 = Math.min(W - R, X(span[1]));
-          if(bx1 > bx0){
-            ctx.fillStyle = COLORS[st] || '#334155';
-            ctx.fillRect(bx0, y + 2, Math.max(1, bx1 - bx0), 18);
-          }
+          y += ROW;
         }
       }
     }
@@ -122,8 +129,8 @@ TIME_JS = """
         ctx.lineTo(gx, AXIS);
         ctx.stroke();
       }
-      panel(TOP1, '实测 · SYS_CNT 时间戳（阶段含 barrier）', d.measured, null);
-      panel(TOP2, '仿真 · MultiSim 事件日历', d.sim, d.barrier);
+      panel(TOP1, '实测 · SYS_CNT 时间戳（8 核 × 4 tile，阶段含 barrier）', d.measured);
+      panel(TOP2, '仿真 · MultiSim 事件日历（8 核 × 4 tile）', d.sim);
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -344,7 +351,7 @@ def load_ticks():
             ticks_per_us = (t2 - t1) / (e2 - e1)
     groups = defaultdict(dict)
     for r in rows:
-        groups[r['op']].setdefault(int(r['tile']), {})[r['stage']] = (
+        groups[r['op']].setdefault(int(r['core']), {}).setdefault(int(r['tile']), {})[r['stage']] = (
             int(r['start_tick']), int(r['end_tick']))
     return groups, ticks_per_us
 
@@ -352,122 +359,162 @@ def load_ticks():
 def trace_compare_svg(c, trace_op, sim_op, groups, ticks_per_us, out, title):
     meas = groups[trace_op]
     stages = ['read', 'mte1', 'mac', 'write'] if sim_op in CUBE else ['read', 'compute', 'write']
-    t0 = min(meas[t][stages[0]][0] for t in meas)
+    cores = sorted(meas)
+    tiles = sorted(next(iter(meas.values())))
+    t0 = min(meas[core][tile][stages[0]][0] for core in cores for tile in tiles)
     measured = {}
-    for t in sorted(meas):
-        measured[t] = {}
-        for stage in stages:
-            a, b = meas[t][stage]
-            measured[t][stage] = ((a - t0) / ticks_per_us, (b - t0) / ticks_per_us)
-    s, phases = trace_case(c, sim_op, cores=1, tiles=4, hot=0, miss=False)
-    shift = phases[(0, 0)][0]
+    for core in cores:
+        measured[core] = {}
+        for t in tiles:
+            measured[core][t] = {}
+            for stage in stages:
+                a, b = meas[core][t][stage]
+                measured[core][t][stage] = ((a - t0) / ticks_per_us, (b - t0) / ticks_per_us)
+    s, phases = trace_case(c, sim_op, cores=len(cores), tiles=len(tiles), hot=0, miss=False)
+    shift = min(phases[(core, 0)][0] for core in cores)
     sim = {}
-    barrier = {}
-    for t in range(4):
-        read = phases[(0, 2 * t)]
-        write = phases[(0, 2 * t + 1)]
-        compute_start = read[1] + c['barrier_ns'] + s.dma
-        sim[t] = {
-            'read': ((read[0] - shift) / 1000, (read[1] - shift) / 1000),
-            'write': ((write[0] - shift) / 1000, (write[1] - shift) / 1000),
-        }
-        barrier[t] = [((read[1] - shift) / 1000, (compute_start - shift) / 1000)]
-        if sim_op in CUBE:
-            m, k, n = CUBE[sim_op]
-            cycles = (c['mmad_start_cycles'] + m * k * n / 4096 * c['mmad_cycles_per_fractal']
-                      + c.get('mmad_issue_cycles', 0))
-            mte1 = s.read / c['l1_to_l0_GBs'] / 1000
-            mac = cycles * 1000 / c['mhz'] / 1000
-            rest = max(0.0, (write[0] - compute_start) / 1000 - mte1 - mac)
-            pos = (compute_start - shift) / 1000
-            sim[t]['mte1'] = (pos, pos + mte1)
-            sim[t]['mac'] = (pos + mte1, pos + mte1 + mac)
-            if rest > 1e-9:
-                barrier.setdefault(t, []).append((pos + mte1 + mac, pos + mte1 + mac + rest))
-        else:
-            sim[t]['compute'] = ((compute_start - shift) / 1000, (write[0] - shift) / 1000)
-        if t + 1 < 4:
-            barrier.setdefault(t, []).append(((write[1] - shift) / 1000,
-                                              (phases[(0, 2 * (t + 1))][0] - shift) / 1000))
-    max_us = max([b for d in measured.values() for a, b in d.values()] +
-                 [b for d in sim.values() for a, b in d.values()])
+    for core in cores:
+        sim[core] = {}
+        for t in tiles:
+            read = phases[(core, 2 * t)]
+            write = phases[(core, 2 * t + 1)]
+            compute_start = read[1] + c['barrier_ns'] + s.dma
+            sim[core][t] = {
+                'read': ((read[0] - shift) / 1000, (read[1] - shift) / 1000),
+                'write': ((write[0] - shift) / 1000, (write[1] - shift) / 1000),
+            }
+            if sim_op in CUBE:
+                m, k, n = CUBE[sim_op]
+                cycles = (c['mmad_start_cycles'] + m * k * n / 4096 * c['mmad_cycles_per_fractal']
+                          + c.get('mmad_issue_cycles', 0))
+                mte1 = s.read / c['l1_to_l0_GBs'] / 1000
+                mac = cycles * 1000 / c['mhz'] / 1000
+                pos = (compute_start - shift) / 1000
+                sim[core][t]['mte1'] = (pos, pos + mte1)
+                sim[core][t]['mac'] = (pos + mte1, pos + mte1 + mac)
+            else:
+                sim[core][t]['compute'] = ((compute_start - shift) / 1000, (write[0] - shift) / 1000)
+    max_us = max([b for c0 in measured.values() for d in c0.values() for a, b in d.values()] +
+                 [b for c0 in sim.values() for d in c0.values() for a, b in d.values()])
     max_us = max(max_us, 0.1)
-    width, height = 1180, 450
-    left, right = 84, 26
-    plot_w = width - left - right
-    row_h = 30
-    def X(v):
-        return left + v / max_us * plot_w
+    labels = {'read': '读 / MTE2', 'compute': '计算 / Vector', 'mte1': 'MTE1',
+              'mac': 'MAC', 'write': '写 / Fixpipe' if sim_op in CUBE else '写 / MTE3'}
+    def make_groups(data):
+        groups_out = []
+        for stage in stages:
+            rows = []
+            for core in cores:
+                bars = []
+                for t in tiles:
+                    a, b = data[core][t][stage]
+                    if b > a:
+                        bars.append({'tile': t, 'start': a, 'end': b})
+                rows.append({'label': f'core {core}', 'core': core, 'bars': bars})
+            groups_out.append({'stage': stage, 'label': labels[stage], 'rows': rows})
+        return groups_out
+    payload = {
+        'title': title,
+        'write_label': '写 / Fixpipe' if sim_op in CUBE else '写 / MTE3',
+        'cores': cores,
+        'tiles': tiles,
+        'stages': stages,
+        'measured': make_groups(measured),
+        'sim': make_groups(sim),
+        'max_us': max_us,
+    }
+    trace_static_svg(payload, out)
+    meas_avg = {
+        st: statistics.mean(
+            measured[core][t][st][1] - measured[core][t][st][0]
+            for core in cores for t in tiles)
+        for st in stages
+    }
+    sim_avg = {
+        st: statistics.mean(
+            sim[core][t][st][1] - sim[core][t][st][0]
+            for core in cores for t in tiles)
+        for st in stages
+    }
+    return meas_avg, sim_avg, payload
+
+
+def trace_static_svg(payload, out):
     colors = {'read': '#2563eb', 'compute': '#f59e0b', 'mte1': '#7c3aed',
               'mac': '#f59e0b', 'write': '#059669', 'barrier': '#94a3b8'}
-    labels = {'read': 'read / MTE2', 'compute': 'compute', 'mte1': 'MTE1',
-              'mac': 'MAC', 'write': 'write / Fixpipe' if sim_op in CUBE else 'write / MTE3'}
+    width, left, right = 1180, 150, 24
+    group_h, row_h = 24, 16
+    top1, gap = 74, 28
+    max_us = payload['max_us']
+    labels = {g['stage']: g['label'] for g in payload['measured']}
+    def panel_h(groups):
+        return sum(group_h + len(g['rows']) * row_h for g in groups)
+    h1 = panel_h(payload['measured'])
+    h2 = panel_h(payload['sim'])
+    top2 = top1 + h1 + gap
+    axis = top2 + h2 + 12
+    height = axis + 36
+    plot_w = width - left - right
+    def X(v):
+        return left + v / max_us * plot_w
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'font-family="Microsoft YaHei, Segoe UI, sans-serif">',
         f'<rect width="{width}" height="{height}" fill="#f8fafc"/>',
-        f'<text x="22" y="24" font-size="17" font-weight="700" fill="#0f172a">{title}</text>',
-        f'<text x="22" y="42" font-size="11.5" fill="#64748b">1 core · 4 tiles · scan · 以首个读阶段对齐；实测阶段含 barrier，仿真阶段另画灰色 barrier/DMA</text>',
+        f'<text x="20" y="28" font-size="18" font-weight="700" fill="#0f172a">'
+        f'{payload["title"]}</text>',
+        f'<text x="20" y="48" font-size="11.5" fill="#64748b">'
+        f'8 cores · 4 tiles · scan · 每个过程组内按 core 0–7 分行；每行画 4 个 tile；'
+        f'实测阶段含 barrier，仿真阶段之间为 barrier/DMA 间隔</text>',
     ]
-    # legend
-    lx = 470
-    for name in stages + ['barrier']:
-        ch = '#94a3b8' if name == 'barrier' else colors[name]
-        parts.append(f'<rect x="{lx}" y="16" width="13" height="13" rx="3" fill="{ch}"/>')
-        parts.append(f'<text x="{lx+18}" y="27" font-size="11" fill="#334155">{labels.get(name,name)}</text>')
-        lx += 135 if name == 'read' else 110
-    def panel(y, title_label, data, gaps=None, total_label=False):
-        parts.append(f'<text x="22" y="{y-10}" font-size="13" font-weight="700" fill="#0f172a">{title_label}</text>')
-        axis_y = y + 4 * row_h + 8
-        for k in range(int(max_us) + 2):
-            if k > max_us + 1e-9:
-                break
-            xx = X(k)
-            parts.append(f'<line x1="{xx:.1f}" y1="{y-4}" x2="{xx:.1f}" y2="{axis_y}" stroke="#e2e8f0"/>')
-        for t in range(4):
-            yy = y + t * row_h
-            parts.append(f'<text x="22" y="{yy+20}" font-size="11.5" fill="#334155">tile {t}</text>')
-            if gaps:
-                for a, b in gaps.get(t, []):
-                    if b > a:
-                        parts.append(
-                            f'<rect x="{X(a):.1f}" y="{yy}" width="{max(0.7,X(b)-X(a)):.1f}" '
-                            f'height="20" fill="{colors["barrier"]}" opacity="0.7">'
-                            f'<title>barrier/DMA {a:.3f}–{b:.3f} µs</title></rect>')
-            for stage in stages:
-                a, b = data[t][stage]
-                if b <= a:
-                    continue
-                parts.append(
-                    f'<rect x="{X(a):.1f}" y="{yy}" width="{max(0.7,X(b)-X(a)):.1f}" '
-                    f'height="20" fill="{colors[stage]}"><title>{labels[stage]} '
-                    f'{a:.3f}–{b:.3f} µs</title></rect>')
-        parts.append(f'<line x1="{left}" y1="{axis_y}" x2="{width-right}" y2="{axis_y}" stroke="#94a3b8"/>')
-        for k in range(int(max_us) + 2):
-            if k > max_us + 1e-9:
-                break
-            xx = X(k)
-            parts.append(f'<line x1="{xx:.1f}" y1="{axis_y}" x2="{xx:.1f}" y2="{axis_y+5}" stroke="#94a3b8"/>')
-            parts.append(f'<text x="{xx:.1f}" y="{axis_y+17}" font-size="10.5" fill="#64748b" text-anchor="middle">{k}</text>')
-        parts.append(f'<text x="{width-right}" y="{axis_y+17}" font-size="10.5" fill="#64748b" text-anchor="end">µs</text>')
-    panel(92, '实测 · SYS_CNT 时间戳（阶段间 PipeBarrier）', measured)
-    panel(272, '仿真 · MultiSim 事件日历', sim, barrier)
+    lx = 650
+    for stage in payload['stages']:
+        parts.append(f'<rect x="{lx}" y="16" width="13" height="13" rx="3" fill="{colors[stage]}"/>')
+        parts.append(f'<text x="{lx+18}" y="27" font-size="11" fill="#334155">{labels[stage]}</text>')
+        lx += 125
+    for k in range(int(max_us) + 2):
+        if k > max_us + 1e-9:
+            break
+        xx = X(k)
+        parts.append(f'<line x1="{xx:.1f}" y1="{top1-10}" x2="{xx:.1f}" y2="{axis}" stroke="#e2e8f0"/>')
+    def panel(top, name, groups):
+        parts.append(f'<text x="20" y="{top-10}" font-size="13" font-weight="700" fill="#0f172a">{name}</text>')
+        y = top
+        for g in groups:
+            parts.append(f'<rect x="0" y="{y}" width="{width}" height="{group_h}" fill="#eef4f8"/>')
+            parts.append(f'<rect x="12" y="{y+4}" width="4" height="{group_h-8}" '
+                         f'fill="{colors[g["stage"]]}"/>')
+            parts.append(f'<text x="24" y="{y+17}" font-size="12" font-weight="700" '
+                         f'fill="#0f172a">{g["label"]}</text>')
+            y += group_h
+            for row in g['rows']:
+                parts.append(f'<text x="56" y="{y+row_h-4}" font-size="10.5" '
+                             f'fill="#334155">{row["label"]}</text>')
+                for bar in row['bars']:
+                    if bar['end'] <= bar['start']:
+                        continue
+                    x0, x1 = X(bar['start']), X(bar['end'])
+                    if x1 - x0 < 0.7:
+                        x1 = x0 + 0.7
+                    parts.append(
+                        f'<rect x="{x0:.1f}" y="{y+2}" width="{x1-x0:.1f}" '
+                        f'height="{row_h-5}" fill="{colors[g["stage"]]}">'
+                        f'<title>{g["label"]} · {row["label"]} · tile {bar["tile"]} · '
+                        f'{bar["start"]:.3f}–{bar["end"]:.3f} µs</title></rect>')
+                y += row_h
+    panel(top1, '实测 · SYS_CNT 时间戳（8 核 × 4 tile）', payload['measured'])
+    panel(top2, '仿真 · MultiSim 事件日历（8 核 × 4 tile）', payload['sim'])
+    parts.append(f'<line x1="{left}" y1="{axis}" x2="{width-right}" y2="{axis}" stroke="#94a3b8"/>')
+    for k in range(int(max_us) + 2):
+        if k > max_us + 1e-9:
+            break
+        xx = X(k)
+        parts.append(f'<line x1="{xx:.1f}" y1="{axis}" x2="{xx:.1f}" y2="{axis+5}" stroke="#94a3b8"/>')
+        parts.append(f'<text x="{xx:.1f}" y="{axis+18}" font-size="10.5" fill="#64748b" '
+                     f'text-anchor="middle">{k}</text>')
+    parts.append(f'<text x="{width-right}" y="{axis+18}" font-size="10.5" fill="#64748b" '
+                 f'text-anchor="end">µs</text>')
     parts.append('</svg>')
     (ROOT / out).write_text('\n'.join(parts), encoding='utf-8')
-    meas_avg = {st: statistics.mean((measured[t][st][1] - measured[t][st][0]) for t in measured)
-                for st in stages}
-    sim_avg = {st: statistics.mean((sim[t][st][1] - sim[t][st][0]) for t in sim)
-               for st in stages}
-    payload = {
-        'title': title,
-        'stages': stages,
-        'measured': measured,
-        'sim': sim,
-        'barrier': barrier,
-        'max_us': max_us,
-        'write_label': '写 / Fixpipe' if sim_op in CUBE else '写 / MTE3',
-    }
-    return meas_avg, sim_avg, payload
 
 
 def pipeline_rows():
@@ -542,16 +589,18 @@ def main():
         trace_time_figure(
             'aiv_sub', 'AIV sub 实测与仿真时间线',
             '图 1　AIV <code>sub</code>：上=实测 SYS_CNT 时间戳，下=仿真事件日历。'
-            '每块画出同一核顺序处理的 tile 0–3；蓝=读/MTE2，橙=计算，绿=写/MTE3，'
-            '灰=barrier/DMA。滚轮只缩放横轴时间，拖动平移，双击重置。'),
+            '每个过程组（读/MTE2、计算/Vector、写/MTE3）占一组行，组内 core 0–7 各一行，'
+            '每行画 4 个 tile；蓝=读/MTE2，橙=计算，绿=写/MTE3。'
+            '滚轮只缩放横轴时间，拖动平移，双击重置。'),
         trace_time_figure(
             'aiv_sigmoid', 'AIV sigmoid 实测与仿真时间线',
             '图 2　AIV <code>sigmoid</code>：时间轴交互与图 1 相同。每轮计算阶段明显变长，'
-            '读/写仍由 MTE2/MTE3 承担；tile 0–3 仍是 1 个核顺序处理的 4 个 tile。'),
+            '读/写仍由 MTE2/MTE3 承担；这里仍是 8 个 core × 4 个 tile。'),
         trace_time_figure(
             'aic_bmm128x128x64', 'AIC bmm128x128x64 实测与仿真时间线',
             '图 3　AIC <code>bmm128x128x64</code>：实测阶段为 MTE2 / MTE1 / MAC / Fixpipe；'
-            '仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。横轴可滚轮缩放。'),
+            '仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。每个过程组内 core 0–7 各一行，'
+            '每行 4 个 tile。横轴可滚轮缩放。'),
     ])
 
     cv_summary = read_csv('cv_summary.csv')
@@ -748,9 +797,9 @@ a{{color:#0f766e}}
 <tr><td>第 2 节整次时延与差分、第 4 节 CV 时延</td><td><code>layer_probe.asc</code> / <code>cv_probe</code>，Ascend C kernel；AscendCL <code>aclrtRecordEvent</code> 与 <code>aclrtEventElapsedTime</code></td><td>kernel 在 NPU 上执行；每个配置 5 次预热 + 21 次正式 event 采样，取算术平均。计时窗口覆盖设备端一次 kernel 执行，主机端参数准备、buffer 初始化和结果回读在窗口之外。</td></tr>
 <tr><td>设备是否空闲、SKU、频率</td><td><code>npu-smi info</code>、<code>npu-smi info -t board -i</code></td><td>测量前确认设备、进程和 <code>curFreq</code>；卡 2 通过 5 次预热升频到标称状态。它不产生第 2 节的耗时数值。</td></tr>
 <tr><td>第 3.1 节管道占用</td><td><code>msprof --aic-metrics=PipeUtilization</code></td><td>AIV 显示 Vector / MTE2 / MTE3 / Scalar，AIC 显示 MAC / MTE1 / MTE2 / Fixpipe / Scalar；这是 profiler 的管道占用，不是逐周期时间线。</td></tr>
-<tr><td>第 3.2／3.3 节阶段时间线</td><td><code>trace_probe.asc</code> 的 <code>GetSystemCycle()</code>，即 SYS_CNT</td><td>1 核、4 tile、扫描地址；每阶段后插入 <code>PipeBarrier</code> 再打时间戳。两次校准循环估计 ticks/µs，阶段时间包含阶段后的 barrier，并被强制串行化。</td></tr>
+<tr><td>第 3.2／3.3 节阶段时间线</td><td><code>trace_probe.asc</code> 的 <code>GetSystemCycle()</code>，即 SYS_CNT</td><td>8 核、4 tile、扫描地址；每阶段后插入 <code>PipeBarrier</code> 再打时间戳。两次校准循环估计 ticks/µs，阶段时间包含阶段后的 barrier，并被强制串行化。</td></tr>
 </table>
-<p class="small">主要代码与产物：<a href="layer_probe.asc">layer_probe.asc</a>（AIV/AIC 探针，连跑 21 个 event 并回读校验）、<a href="collect.py">collect.py</a>（设备门禁与调用）、<a href="layers.py">layers.py</a>（均值、差分与误差）、<a href="layer_measured.csv">layer_measured.csv</a>（90 个配置 × 21 条正式样本 = 1890 行）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 结果）、<a href="trace_ticks.csv">trace_ticks.csv</a> 与 <a href="trace_calibration.csv">trace_calibration.csv</a>（SYS_CNT 时间戳与校准）。</p>
+<p class="small">主要代码与产物：<a href="layer_probe.asc">layer_probe.asc</a>（AIV/AIC 探针，连跑 21 个 event 并回读校验）、<a href="collect.py">collect.py</a>（设备门禁与调用）、<a href="layers.py">layers.py</a>（均值、差分与误差）、<a href="layer_measured.csv">layer_measured.csv</a>（90 个配置 × 21 条正式样本 = 1890 行）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 结果）、<a href="trace_ticks.csv">trace_ticks.csv</a> 与 <a href="trace_calibration.csv">trace_calibration.csv</a>（SYS_CNT 时间戳与校准）、<a href="cv_measured.csv">cv_measured.csv</a> 与 <a href="cv_summary.csv">cv_summary.csv</a>（CV 融合 15 个配置 × 21 = 315 行）。</p>
 
 <h3>2.2 每个实测列怎么算、包含哪些时间</h3>
 <p>记 <code>T(n, tiles, hot, op, rounds)</code> 为某个配置 21 次设备 event 的算术平均值，单位 µs。第 2 节所有列都是这个 <code>T</code> 的均值或均值之差；<b>不是</b>一次直接测量的“物理层耗时”。</p>
@@ -815,7 +864,7 @@ a{{color:#0f766e}}
 <table>
 <tr><th>字段 / 章节</th><th>如何得到</th><th>包含哪些时间</th></tr>
 <tr><td>3.1 节“任务 µs”和管道数值</td><td><code>msprof --aic-metrics=PipeUtilization</code> 的 task duration 和各 pipe busy time</td><td>一次 profiling task 的时长；Vector、MTE2、MTE3、Scalar、MAC、MTE1、Fixpipe 等各自的占用时间。各 pipe 可以重叠，条形按这些时间之和归一，所以条形比例不是墙钟时间比例，管道数值之和也可能大于任务时长。它和第 2 节 21 次 event 的统计窗口不是同一个口径。</td></tr>
-<tr><td>3.2／3.3 节实测阶段时间线</td><td><code>trace_probe.asc</code> 的 SYS_CNT tick；用 2048 / 8192 次校准循环的斜率换算 ticks/µs（约 1 GHz）</td><td>1 核、4 tile、scan 的 read / compute / write（AIC 还有 MTE1、MAC）阶段区间；每段包含阶段后的 <code>PipeBarrier</code>，且被强制串行化。</td></tr>
+<tr><td>3.2／3.3 节实测阶段时间线</td><td><code>trace_probe.asc</code> 的 SYS_CNT tick；用 2048 / 8192 次校准循环的斜率换算 ticks/µs（约 1 GHz）</td><td>8 核、4 tile、scan 的 read / compute / write（AIC 还有 MTE1、MAC）阶段区间；每段包含阶段后的 <code>PipeBarrier</code>，且被强制串行化。</td></tr>
 <tr><td>第 4 节 CV 实测 µs</td><td><code>cv_probe</code> 的 MIX kernel，AscendCL device event；5 预热 + 21 采样</td><td>1 / 8 / 28 blocks、4 tiles、scan 时，单个 MIX kernel 内的 AIC GEMM、跨核 flag 交接和 AIV 激活的完整设备时延。</td></tr>
 <tr><td>第 2 节的差分列</td><td>同批 <code>layer_measured.csv</code> 的 21 次均值，再由 <code>layers.py</code> 相减</td><td>只有两组已测总时延的差；除 Core 外都保留完整的 launch、访存、计算、barrier、共享竞争和尾部，绝对值之间的差异才是代理量。</td></tr>
 </table>
@@ -828,18 +877,17 @@ a{{color:#0f766e}}
 <p>由 CANN <code>msprof --aic-metrics=PipeUtilization</code> 采集；AIV 显示 Vector / MTE2 / MTE3 / Scalar，AIC 显示 MAC / MTE1 / MTE2 / Fixpipe / Scalar。各管道可重叠，条形按各管道时间之和归一，只表示占用构成，不是逐周期时序。</p>
 <table><tr><th>算子</th><th class="num">任务 µs</th><th>管道构成</th><th>数值</th></tr>{pipe_table(aiv_rows)}</table>
 <h3>3.2 实测时间戳流水与对应仿真流水</h3>
-<p>实测流水由 <code>trace_probe.asc</code> 在设备上用 <code>GetSystemCycle()</code> 记录：1 核、4 tile、扫描地址，每阶段前后插入 <code>PipeBarrier</code> 以保证时间戳落在阶段边界。两次校准循环（2048 / 8192 次 UB 内 Sub）得到 <b>{ticks_per_us:.1f} ticks/µs</b>（约 1 GHz，1 tick ≈ 1 ns）。因此实测阶段区间包含 barrier 时间，且是<b>串行化的阶段时间线</b>；它不是生产内核的重叠流水。仿真面板为同一算子、1 核、4 tile、scan 地址的事件日历，按首个读阶段对齐；仿真灰色区是显式 barrier/DMA，AIC 的计算区拆成 MTE1 + MAC + barrier。</p>
-<p>下图每个面板的 4 行 <b>tile 0–3</b> 是<b>同一个核顺序处理的 4 个 32 KiB tile</b>，不是 4 个核、4 轮计算或 4 次重复实验；每一行按时间从左到右画 read → compute → write（AIC 为 read → MTE1 → MAC → write）。横轴是时间：在时间线上滚动滚轮会拉伸/压缩横轴时间窗口，拖动画布平移，双击或按钮恢复；行高和纵轴不变。这不是对整张图片做缩放，而是用同一批实测 tick 和仿真事件在浏览器 Canvas 里重绘时间线。</p>
+<p>实测流水由 <code>trace_probe.asc</code> 在设备上用 <code>GetSystemCycle()</code> 记录：<b>8 核、4 tile、扫描地址</b>，每阶段前后插入 <code>PipeBarrier</code> 以保证时间戳落在阶段边界。两次校准循环（2048 / 8192 次 UB 内 Sub）得到 <b>{ticks_per_us:.1f} ticks/µs</b>（约 1 GHz，1 tick ≈ 1 ns）。因此实测阶段区间包含 barrier 时间，且是<b>串行化的阶段时间线</b>；它不是生产内核的重叠流水。仿真面板为同一算子、<b>8 核、4 tile、scan</b> 地址的事件日历，按首个读阶段对齐；仿真 stage 之间保留 barrier/DMA 空隙，AIC 的计算区拆成 MTE1 + MAC + barrier。</p>
+<p>下图每个面板按<b>过程</b>分组：AIV 为 read / compute / write，AIC 为 read / MTE1 / MAC / write；每组内 <b>core 0–7</b> 各占一行，每行画 4 个 tile。因此这里同时画出 8 个核和 4 个 tile；每一行按时间从左到右画该过程在各 tile 上的区间。横轴是时间：在时间线上滚动滚轮会拉伸/压缩横轴时间窗口，拖动画布平移，双击或按钮恢复；行高和纵轴不变。这不是对整张图片做缩放，而是用同一批实测 tick 和仿真事件在浏览器 Canvas 里重绘时间线。</p>
 <div class="tracelegend">
   <span><i class="sw" style="background:#2563eb"></i>读 / MTE2</span>
   <span><i class="sw" style="background:#f59e0b"></i>计算 / MAC</span>
   <span><i class="sw" style="background:#7c3aed"></i>MTE1（AIC）</span>
   <span><i class="sw" style="background:#059669"></i>写 / MTE3 / Fixpipe</span>
-  <span><i class="sw" style="background:#94a3b8"></i>barrier / DMA</span>
 </div>
 {pipeline_figures}
 <h3>3.3 阶段平均耗时对照（ns / tile）</h3>
-<p>下表为 4 个 tile 的平均值。实测列含该阶段后的 barrier；仿真列不含灰色 barrier/DMA，因此应结合图中灰色间隔阅读。AIC 的 MTE1/MAC 在仿真中由模型参数拆出。</p>
+<p>下表为 8 个 core × 4 个 tile 的平均值。实测列含该阶段后的 barrier；仿真列不含 stage 之间的 barrier/DMA，因此应结合图中空隙阅读。AIC 的 MTE1/MAC 在仿真中由模型参数拆出。</p>
 <table><tr><th>案例</th><th>阶段</th><th class="num">实测 ns</th><th class="num">仿真 ns</th><th class="num">差 (实测−仿真)</th></tr>
 {''.join(trace_stat_rows)}
 </table>
@@ -897,11 +945,11 @@ a{{color:#0f766e}}
 <li><b>设备门禁：</b><code>collect.py</code> 增加 <code>--device</code> 锁卡；本轮据此避开 100 MHz 的卡 1。</li>
 <li><b>测量流水：</b>新增 <code>layer_measured.csv</code>（21 样本原始行）、<code>layer_pipeline.csv</code>（msprof 管道占用）、<code>trace_probe.asc</code> / <code>trace_ticks.csv</code> / <code>trace_calibration.csv</code>（SYS_CNT 实测时间戳）、<code>layers.py</code> / <code>layer_report.py</code>；本页和流水 SVG 可复现。</li>
 <li><b>CV 融合：</b>新增 <code>cv_probe_kernel.cpp</code> / <code>cv_probe_host.cpp</code> / <code>build_cv.sh</code>，用 <code>KERNEL_TYPE_MIX_AIC_1_2</code> 实现 <code>cv_mm_add</code> 等 5 个 AIC+AIV 单 kernel 算子；AIC 写 GM 临时区，<code>CrossCoreSetFlag/WaitFlag</code> 交给两个 AIV，再按行做 Vector 激活。</li>
-<li><b>交互流水：</b><code>layer_report.py</code> 把三张实测/仿真对照图改成浏览器 Canvas 时间线：滚轮只拉伸/压缩横轴时间窗口，拖动平移，双击或按钮重置；tile 0–3 行高不变。静态 SVG 仍保留为导出文件。</li>
+<li><b>交互流水：</b><code>layer_report.py</code> 把三张实测/仿真对照图改成浏览器 Canvas 时间线：滚轮只拉伸/压缩横轴时间窗口，拖动平移，双击或按钮重置；过程组/core 行高不变。时间线显示 8 核 × 4 tile，静态 SVG 仍保留为导出文件。</li>
 <li><b>预留：</b><code>multisim.py</code> 与 <code>extended.py</code> 支持可选 <code>mmad_issue_cycles</code>，默认 0；本轮不改变已验证基线。</li>
 </ul>
 <table><tr><th>新增 vector_cost</th><th class="num">值</th></tr>{vector_rows}</table>
-<div class="note"><b>回归：</b>在同一服务器上用当前配置重跑 <code>validate</code>、<code>validate --blind</code>、<code>extended --check</code>、<code>cvbench --test</code> 和 <code>report</code>，输出的数值与提交版本一致（Git 只看到 CSV 行尾差异）；说明新增算子 / hot / 扫描扩展没有改变原有 49 / 52 / 34 / 51 / 51 / 192 路径。31 项 Python 测试通过。</div>
+<div class="note"><b>回归：</b>在同一服务器上用当前配置重跑 <code>validate</code>、<code>validate --blind</code>、<code>extended --check</code>、<code>cvbench --test</code> 和 <code>report</code>，输出的数值与提交版本一致（Git 只看到 CSV 行尾差异）；说明新增算子 / hot / 扫描扩展没有改变原有 49 / 52 / 34 / 51 / 51 / 192 路径。32 项 Python 测试通过。</div>
 <p class="small">其余配置（端口、链路、tail、exposed、cv_service、原有 vector_cost）未改动；AIC 新形状按现有参数预测。</p>
 </section>
 
@@ -924,7 +972,7 @@ python layer_report.py</pre>
 <p class="small">参考格式：<a href="https://github.com/wang-chonghao/GTSim/tree/main/result">GTSim result</a> 的按算子/逐 tile 报告组织方式；本页数据来自 950PR 9579 实机，不是 GTSim 结果。</p>
 </section>
 <section id="qa">
-<h2>9. Q&amp;A：核数差分、4 个 tile 与误差抵消</h2>
+<h2>9. Q&amp;A：核数差分、8 核 × 4 tile 与误差抵消</h2>
 <h3>Q1　SoC 1c / 8c / 28c 和 NoC 代理差在哪？</h3>
 <p>它们不是两种独立的 NoC 测量，而是<b>同一次 32 tile、1 轮、热地址测量的不同写法</b>：SoC 1c/8c/28c 是绝对总时延；NoC 代理是其中 8 核与 1 核两个总时延的差。看下面的关系就清楚了：</p>
 <table>
@@ -937,9 +985,9 @@ python layer_report.py</pre>
 <p>所以 NoC 代理和“8 核相比 1 核增加的时间”看起来一样，是因为它本来就是这个差值。它们一个是总时延，一个是总时延的增量，不能相加（否则会重复计算）。例如 <code>reciprocal</code> 热地址下：SoC 1c = 27.929 µs，SoC 8c = 28.046 µs，NoC 代理 = 0.117 µs；而 SoC 28c = 29.013 µs 与这个 0.117 µs 无关。NoC 代理也只覆盖 1→8 核这一档；报告没有单独给出 1→28 核的代理列。</p>
 <p>另外一个关键点：这里的“NoC”仍是<b>代理</b>。差值里包含新增 7 个核自己的读 / 写 / 发射开销、共享端口 / 链路 / HBM 队列的竞争，以及随核数变化的尾部；它不是某个路由器的物理时延，也不是硬件计数器读数。</p>
 
-<h3>Q2　实测时间线里的 tile 0–3 是什么？为什么滚轮不是缩放图片了？</h3>
-<p><b>tile 0–3 是同一个核顺序处理的 4 个 tile（4 个 32 KiB 数据块）</b>，不是 4 个核、4 轮计算或 4 次重复实验。探针以 <code>1 core、tiles=4、scan</code> 运行：tile 0 先读、计算、写，然后 tile 1，依次到 tile 3。因此每张时间线图的上半部分有 4 行实测时间戳，下半部分有 4 行对应的仿真事件；AIV 每行是 read / compute / write，AIC 每行是 read / MTE1 / MAC / write。实测值来自 <a href="trace_ticks.csv"><code>trace_ticks.csv</code></a> 的 <code>start_tick / end_tick</code>，仿真值由 MultiSim 的事件队列以同样的 1 核、4 tile、scan 条件导出。</p>
-<p>之前的图只是把一张静态 SVG 图片整体放大、缩小，因此条带高度、文字和横轴一起被缩放。现在三张实测/仿真对照图已改成浏览器 Canvas 绘制的时间线：<b>滚轮只改变横轴的时间窗口</b>（以鼠标所在时刻为中心拉伸或压缩时间轴），拖动只平移时间窗口，双击或按钮恢复完整时间轴；行高、纵轴标签和 tile 0–3 的排列保持不变。图 1–3 的静态 SVG 仍作为导出文件保留在复现产物中，但页面中的主要交互不再缩放整张图片。</p>
+<h3>Q2　实测时间线里的 8 个 core 和 4 个 tile 是什么？为什么滚轮不是缩放图片了？</h3>
+<p>之前版本只取 core 0，目的是先核对单核阶段成本；本轮改为 <b>8 个核</b>。探针以 <code>8 cores、tiles=4、scan</code> 运行，<a href="trace_ticks.csv"><code>trace_ticks.csv</code></a> 增加了 <code>core</code> 列。每张图按过程分组：AIV 是 read / compute / write，AIC 是 read / MTE1 / MAC / write；每组内 core 0–7 各一行，每行仍画 4 个 tile（4 个 32 KiB 数据块）。因此你看到的是 <b>8 个核 × 4 个 tile</b>，不是“4 个 tile 都来自一个核”，也不是 4 次重复实验。仿真值由 MultiSim 的事件队列以同样的 8 核、4 tile、scan 条件导出。</p>
+<p>之前的图只是把一张静态 SVG 图片整体放大、缩小，因此条带高度、文字和横轴一起被缩放。现在三张实测/仿真对照图已改成浏览器 Canvas 绘制的时间线：<b>滚轮只改变横轴的时间窗口</b>（以鼠标所在时刻为中心拉伸或压缩时间轴），拖动只平移时间窗口，双击或按钮恢复完整时间轴；行高、纵轴标签和“过程组 → core 0–7”的排列保持不变。图 1–3 的静态 SVG 仍作为导出文件保留在复现产物中，但页面中的主要交互不再缩放整张图片。</p>
 
 <h3>Q3　SoC 误差小、proxy 误差大：SoC 时间包含 proxy 吗？是不是高层掩盖了低层？</h3>
 <p>先把“包含”说精确：对于同一组核数 / tile / 地址模式，<b>总时延当然包含所有实际发生的等待与竞争</b>，而且数值上满足：</p>

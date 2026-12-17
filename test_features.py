@@ -274,3 +274,10 @@ class Features(unittest.TestCase):
             validation = list(csv.DictReader(f))
         self.assertTrue(validation)
         self.assertLessEqual(max(float(r['max_abs_err']) for r in validation), 1e-6)
+
+    def test_trace_cores(self):
+        with (ROOT / 'trace_ticks.csv').open(newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 320)
+        self.assertEqual({int(r['core']) for r in rows}, set(range(8)))
+        self.assertEqual({int(r['tile']) for r in rows}, {0, 1, 2, 3})
