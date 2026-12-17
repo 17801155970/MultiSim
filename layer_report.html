@@ -26,13 +26,17 @@ code{background:#f1f5f9;border-radius:5px;padding:1px 5px;font-size:12.5px}
 pre{background:#0b2233;color:#dbeafe;border-radius:12px;padding:14px 16px;overflow:auto;font-size:12.5px;line-height:1.6}
 a{color:#0f766e}
 
-.zoombar{display:flex;align-items:center;gap:6px;margin:0 0 6px}
-.zoombar button{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;min-width:30px;height:27px;cursor:pointer;color:#0f172a;font-size:14px;line-height:1}
-.zoombar button:hover{background:#e2e8f0}
+.tracelegend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:10px 0 6px;font-size:12px;color:#475569}
+.tracelegend span{display:inline-flex;align-items:center;gap:5px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px}
 .zhint{margin-left:auto;font-size:11px;color:#64748b}
-.zoomview{position:relative;overflow:hidden;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;cursor:grab;touch-action:none;user-select:none}
-.zoomview.dragging{cursor:grabbing}
-.zoomview img{display:block;width:100%;height:auto;transform-origin:0 0;will-change:transform;pointer-events:none;user-select:none}
+.timebar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 6px}
+.timebar button{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:7px;min-width:30px;height:27px;cursor:pointer;color:#0f172a;font-size:14px;line-height:1;padding:0 9px}
+.timebar button:hover{background:#e2e8f0}
+.timerange{font-size:11.5px;color:#0f766e;font-variant-numeric:tabular-nums}
+.timewrap{border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;overflow:hidden}
+.tracetime{display:block;width:100%;height:330px;cursor:grab;touch-action:none}
+.tracetime.dragging{cursor:grabbing}
 
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}}
 </style>
@@ -154,9 +158,17 @@ a{color:#0f766e}
 <table><tr><th>算子</th><th class="num">任务 µs</th><th>管道构成</th><th>数值</th></tr><tr><td>abs</td><td class="num">21.73</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:16.03%;background:#2563eb" title="Vector 3.329 µs"></span><span style="display:inline-block;height:100%;width:44.86%;background:#0891b2" title="MTE2 9.314 µs"></span><span style="display:inline-block;height:100%;width:34.35%;background:#059669" title="MTE3 7.132 µs"></span><span style="display:inline-block;height:100%;width:4.76%;background:#94a3b8" title="Scalar 0.989 µs"></span></div></td><td class="small">Vector 3.33 · MTE2 9.31 · MTE3 7.13 · Scalar 0.99 µs</td></tr><tr><td>relu</td><td class="num">21.75</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:16.00%;background:#2563eb" title="Vector 3.326 µs"></span><span style="display:inline-block;height:100%;width:44.79%;background:#0891b2" title="MTE2 9.311 µs"></span><span style="display:inline-block;height:100%;width:34.32%;background:#059669" title="MTE3 7.134 µs"></span><span style="display:inline-block;height:100%;width:4.88%;background:#94a3b8" title="Scalar 1.015 µs"></span></div></td><td class="small">Vector 3.33 · MTE2 9.31 · MTE3 7.13 · Scalar 1.01 µs</td></tr><tr><td>neg</td><td class="num">21.78</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:16.18%;background:#2563eb" title="Vector 3.366 µs"></span><span style="display:inline-block;height:100%;width:44.76%;background:#0891b2" title="MTE2 9.313 µs"></span><span style="display:inline-block;height:100%;width:34.30%;background:#059669" title="MTE3 7.137 µs"></span><span style="display:inline-block;height:100%;width:4.75%;background:#94a3b8" title="Scalar 0.989 µs"></span></div></td><td class="small">Vector 3.37 · MTE2 9.31 · MTE3 7.14 · Scalar 0.99 µs</td></tr><tr><td>log</td><td class="num">24.22</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:25.92%;background:#2563eb" title="Vector 6.023 µs"></span><span style="display:inline-block;height:100%;width:39.16%;background:#0891b2" title="MTE2 9.100 µs"></span><span style="display:inline-block;height:100%;width:30.68%;background:#059669" title="MTE3 7.128 µs"></span><span style="display:inline-block;height:100%;width:4.24%;background:#94a3b8" title="Scalar 0.985 µs"></span></div></td><td class="small">Vector 6.02 · MTE2 9.10 · MTE3 7.13 · Scalar 0.98 µs</td></tr><tr><td>sqrt</td><td class="num">24.18</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:25.87%;background:#2563eb" title="Vector 6.005 µs"></span><span style="display:inline-block;height:100%;width:39.19%;background:#0891b2" title="MTE2 9.099 µs"></span><span style="display:inline-block;height:100%;width:30.70%;background:#059669" title="MTE3 7.126 µs"></span><span style="display:inline-block;height:100%;width:4.24%;background:#94a3b8" title="Scalar 0.985 µs"></span></div></td><td class="small">Vector 6.00 · MTE2 9.10 · MTE3 7.13 · Scalar 0.98 µs</td></tr><tr><td>reciprocal</td><td class="num">24.39</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:26.18%;background:#2563eb" title="Vector 6.103 µs"></span><span style="display:inline-block;height:100%;width:39.02%;background:#0891b2" title="MTE2 9.099 µs"></span><span style="display:inline-block;height:100%;width:30.56%;background:#059669" title="MTE3 7.126 µs"></span><span style="display:inline-block;height:100%;width:4.24%;background:#94a3b8" title="Scalar 0.988 µs"></span></div></td><td class="small">Vector 6.10 · MTE2 9.10 · MTE3 7.13 · Scalar 0.99 µs</td></tr><tr><td>sigmoid</td><td class="num">38.92</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:51.24%;background:#2563eb" title="Vector 18.759 µs"></span><span style="display:inline-block;height:100%;width:25.37%;background:#0891b2" title="MTE2 9.289 µs"></span><span style="display:inline-block;height:100%;width:19.41%;background:#059669" title="MTE3 7.106 µs"></span><span style="display:inline-block;height:100%;width:3.98%;background:#94a3b8" title="Scalar 1.458 µs"></span></div></td><td class="small">Vector 18.76 · MTE2 9.29 · MTE3 7.11 · Scalar 1.46 µs</td></tr><tr><td>tanh</td><td class="num">46.90</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:58.08%;background:#2563eb" title="Vector 25.437 µs"></span><span style="display:inline-block;height:100%;width:21.15%;background:#0891b2" title="MTE2 9.264 µs"></span><span style="display:inline-block;height:100%;width:16.20%;background:#059669" title="MTE3 7.093 µs"></span><span style="display:inline-block;height:100%;width:4.57%;background:#94a3b8" title="Scalar 2.001 µs"></span></div></td><td class="small">Vector 25.44 · MTE2 9.26 · MTE3 7.09 · Scalar 2.00 µs</td></tr><tr><td>silu</td><td class="num">38.76</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:51.14%;background:#2563eb" title="Vector 18.676 µs"></span><span style="display:inline-block;height:100%;width:25.42%;background:#0891b2" title="MTE2 9.284 µs"></span><span style="display:inline-block;height:100%;width:19.45%;background:#059669" title="MTE3 7.102 µs"></span><span style="display:inline-block;height:100%;width:3.99%;background:#94a3b8" title="Scalar 1.458 µs"></span></div></td><td class="small">Vector 18.68 · MTE2 9.28 · MTE3 7.10 · Scalar 1.46 µs</td></tr><tr><td>copy</td><td class="num">17.68</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:54.44%;background:#0891b2" title="MTE2 9.338 µs"></span><span style="display:inline-block;height:100%;width:41.61%;background:#059669" title="MTE3 7.137 µs"></span><span style="display:inline-block;height:100%;width:3.95%;background:#94a3b8" title="Scalar 0.677 µs"></span></div></td><td class="small">Vector 0.00 · MTE2 9.34 · MTE3 7.14 · Scalar 0.68 µs</td></tr><tr><td>sub</td><td class="num">30.11</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:19.59%;background:#2563eb" title="Vector 5.724 µs"></span><span style="display:inline-block;height:100%;width:52.48%;background:#0891b2" title="MTE2 15.337 µs"></span><span style="display:inline-block;height:100%;width:24.36%;background:#059669" title="MTE3 7.119 µs"></span><span style="display:inline-block;height:100%;width:3.58%;background:#94a3b8" title="Scalar 1.045 µs"></span></div></td><td class="small">Vector 5.72 · MTE2 15.34 · MTE3 7.12 · Scalar 1.04 µs</td></tr><tr><td>div</td><td class="num">30.44</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:20.38%;background:#2563eb" title="Vector 6.014 µs"></span><span style="display:inline-block;height:100%;width:51.96%;background:#0891b2" title="MTE2 15.332 µs"></span><span style="display:inline-block;height:100%;width:24.12%;background:#059669" title="MTE3 7.116 µs"></span><span style="display:inline-block;height:100%;width:3.54%;background:#94a3b8" title="Scalar 1.045 µs"></span></div></td><td class="small">Vector 6.01 · MTE2 15.33 · MTE3 7.12 · Scalar 1.04 µs</td></tr><tr><td>max</td><td class="num">30.15</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:19.59%;background:#2563eb" title="Vector 5.721 µs"></span><span style="display:inline-block;height:100%;width:52.48%;background:#0891b2" title="MTE2 15.322 µs"></span><span style="display:inline-block;height:100%;width:24.35%;background:#059669" title="MTE3 7.109 µs"></span><span style="display:inline-block;height:100%;width:3.58%;background:#94a3b8" title="Scalar 1.045 µs"></span></div></td><td class="small">Vector 5.72 · MTE2 15.32 · MTE3 7.11 · Scalar 1.04 µs</td></tr><tr><td>min</td><td class="num">30.11</td><td><div class="pbar"><span style="display:inline-block;height:100%;width:19.58%;background:#2563eb" title="Vector 5.722 µs"></span><span style="display:inline-block;height:100%;width:52.49%;background:#0891b2" title="MTE2 15.340 µs"></span><span style="display:inline-block;height:100%;width:24.36%;background:#059669" title="MTE3 7.119 µs"></span><span style="display:inline-block;height:100%;width:3.58%;background:#94a3b8" title="Scalar 1.045 µs"></span></div></td><td class="small">Vector 5.72 · MTE2 15.34 · MTE3 7.12 · Scalar 1.04 µs</td></tr></table>
 <h3>3.2 实测时间戳流水与对应仿真流水</h3>
 <p>实测流水由 <code>trace_probe.asc</code> 在设备上用 <code>GetSystemCycle()</code> 记录：1 核、4 tile、扫描地址，每阶段前后插入 <code>PipeBarrier</code> 以保证时间戳落在阶段边界。两次校准循环（2048 / 8192 次 UB 内 Sub）得到 <b>999.9 ticks/µs</b>（约 1 GHz，1 tick ≈ 1 ns）。因此实测阶段区间包含 barrier 时间，且是<b>串行化的阶段时间线</b>；它不是生产内核的重叠流水。仿真面板为同一算子、1 核、4 tile、scan 地址的事件日历，按首个读阶段对齐；仿真灰色区是显式 barrier/DMA，AIC 的计算区拆成 MTE1 + MAC + barrier。</p>
-<figure><div class="zoombar"><button type="button" class="zb" data-act="in" aria-label="放大">＋</button><button type="button" class="zb" data-act="out" aria-label="缩小">－</button><button type="button" class="zb" data-act="reset">重置</button><span class="zhint">滚轮缩放 · 拖动平移 · 双击重置</span></div><div class="zoomview"><img src="trace_compare_aiv_sub.svg" alt="AIV sub 实测与仿真流水" draggable="false"></div><figcaption>图 1　AIV <code>sub</code>：上=实测 SYS_CNT 时间戳，下=仿真事件日历。蓝=读/MTE2，橙=计算，绿=写/MTE3，灰=barrier/DMA；AIC 的 MTE1 为紫色。</figcaption></figure>
-<figure><div class="zoombar"><button type="button" class="zb" data-act="in" aria-label="放大">＋</button><button type="button" class="zb" data-act="out" aria-label="缩小">－</button><button type="button" class="zb" data-act="reset">重置</button><span class="zhint">滚轮缩放 · 拖动平移 · 双击重置</span></div><div class="zoomview"><img src="trace_compare_aiv_sigmoid.svg" alt="AIV sigmoid 实测与仿真流水" draggable="false"></div><figcaption>图 2　AIV <code>sigmoid</code>：同一层级。计算阶段明显变长，读/写仍由 MTE2/MTE3 承担。</figcaption></figure>
-<figure><div class="zoombar"><button type="button" class="zb" data-act="in" aria-label="放大">＋</button><button type="button" class="zb" data-act="out" aria-label="缩小">－</button><button type="button" class="zb" data-act="reset">重置</button><span class="zhint">滚轮缩放 · 拖动平移 · 双击重置</span></div><div class="zoomview"><img src="trace_compare_aic.svg" alt="AIC bmm128x128x64 实测与仿真流水" draggable="false"></div><figcaption>图 3　AIC <code>bmm128x128x64</code>：实测阶段为 MTE2 / MTE1 / MAC / Fixpipe；仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。</figcaption></figure>
+<p>下图每个面板的 4 行 <b>tile 0–3</b> 是<b>同一个核顺序处理的 4 个 32 KiB tile</b>，不是 4 个核、4 轮计算或 4 次重复实验；每一行按时间从左到右画 read → compute → write（AIC 为 read → MTE1 → MAC → write）。横轴是时间：在时间线上滚动滚轮会拉伸/压缩横轴时间窗口，拖动画布平移，双击或按钮恢复；行高和纵轴不变。这不是对整张图片做缩放，而是用同一批实测 tick 和仿真事件在浏览器 Canvas 里重绘时间线。</p>
+<div class="tracelegend">
+  <span><i class="sw" style="background:#2563eb"></i>读 / MTE2</span>
+  <span><i class="sw" style="background:#f59e0b"></i>计算 / MAC</span>
+  <span><i class="sw" style="background:#7c3aed"></i>MTE1（AIC）</span>
+  <span><i class="sw" style="background:#059669"></i>写 / MTE3 / Fixpipe</span>
+  <span><i class="sw" style="background:#94a3b8"></i>barrier / DMA</span>
+</div>
+<figure><div class="timebar"><button type="button" data-act="in" aria-label="放大时间轴">＋</button><button type="button" data-act="out" aria-label="缩小时间轴">－</button><button type="button" data-act="reset">完整时间轴</button><span class="timerange" data-range="aiv_sub"></span><span class="zhint">滚轮缩放时间轴 · 拖动平移 · 双击重置</span></div><div class="timewrap"><canvas class="tracetime" data-case="aiv_sub" aria-label="AIV sub 实测与仿真时间线"></canvas></div><figcaption>图 1　AIV <code>sub</code>：上=实测 SYS_CNT 时间戳，下=仿真事件日历。每块画出同一核顺序处理的 tile 0–3；蓝=读/MTE2，橙=计算，绿=写/MTE3，灰=barrier/DMA。滚轮只缩放横轴时间，拖动平移，双击重置。</figcaption></figure>
+<figure><div class="timebar"><button type="button" data-act="in" aria-label="放大时间轴">＋</button><button type="button" data-act="out" aria-label="缩小时间轴">－</button><button type="button" data-act="reset">完整时间轴</button><span class="timerange" data-range="aiv_sigmoid"></span><span class="zhint">滚轮缩放时间轴 · 拖动平移 · 双击重置</span></div><div class="timewrap"><canvas class="tracetime" data-case="aiv_sigmoid" aria-label="AIV sigmoid 实测与仿真时间线"></canvas></div><figcaption>图 2　AIV <code>sigmoid</code>：时间轴交互与图 1 相同。每轮计算阶段明显变长，读/写仍由 MTE2/MTE3 承担；tile 0–3 仍是 1 个核顺序处理的 4 个 tile。</figcaption></figure>
+<figure><div class="timebar"><button type="button" data-act="in" aria-label="放大时间轴">＋</button><button type="button" data-act="out" aria-label="缩小时间轴">－</button><button type="button" data-act="reset">完整时间轴</button><span class="timerange" data-range="aic_bmm128x128x64"></span><span class="zhint">滚轮缩放时间轴 · 拖动平移 · 双击重置</span></div><div class="timewrap"><canvas class="tracetime" data-case="aic_bmm128x128x64" aria-label="AIC bmm128x128x64 实测与仿真时间线"></canvas></div><figcaption>图 3　AIC <code>bmm128x128x64</code>：实测阶段为 MTE2 / MTE1 / MAC / Fixpipe；仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。横轴可滚轮缩放。</figcaption></figure>
 <h3>3.3 阶段平均耗时对照（ns / tile）</h3>
 <p>下表为 4 个 tile 的平均值。实测列含该阶段后的 barrier；仿真列不含灰色 barrier/DMA，因此应结合图中灰色间隔阅读。AIC 的 MTE1/MAC 在仿真中由模型参数拆出。</p>
 <table><tr><th>案例</th><th>阶段</th><th class="num">实测 ns</th><th class="num">仿真 ns</th><th class="num">差 (实测−仿真)</th></tr>
@@ -216,7 +228,7 @@ a{color:#0f766e}
 <li><b>设备门禁：</b><code>collect.py</code> 增加 <code>--device</code> 锁卡；本轮据此避开 100 MHz 的卡 1。</li>
 <li><b>测量流水：</b>新增 <code>layer_measured.csv</code>（21 样本原始行）、<code>layer_pipeline.csv</code>（msprof 管道占用）、<code>trace_probe.asc</code> / <code>trace_ticks.csv</code> / <code>trace_calibration.csv</code>（SYS_CNT 实测时间戳）、<code>layers.py</code> / <code>layer_report.py</code>；本页和流水 SVG 可复现。</li>
 <li><b>CV 融合：</b>新增 <code>cv_probe_kernel.cpp</code> / <code>cv_probe_host.cpp</code> / <code>build_cv.sh</code>，用 <code>KERNEL_TYPE_MIX_AIC_1_2</code> 实现 <code>cv_mm_add</code> 等 5 个 AIC+AIV 单 kernel 算子；AIC 写 GM 临时区，<code>CrossCoreSetFlag/WaitFlag</code> 交给两个 AIV，再按行做 Vector 激活。</li>
-<li><b>交互流水：</b><code>layer_report.py</code> 为流水 SVG 增加滚轮缩放、拖动平移、双击 / 按钮重置；三张 AIV/AIC 对照图均可独立缩放。</li>
+<li><b>交互流水：</b><code>layer_report.py</code> 把三张实测/仿真对照图改成浏览器 Canvas 时间线：滚轮只拉伸/压缩横轴时间窗口，拖动平移，双击或按钮重置；tile 0–3 行高不变。静态 SVG 仍保留为导出文件。</li>
 <li><b>预留：</b><code>multisim.py</code> 与 <code>extended.py</code> 支持可选 <code>mmad_issue_cycles</code>，默认 0；本轮不改变已验证基线。</li>
 </ul>
 <table><tr><th>新增 vector_cost</th><th class="num">值</th></tr><tr><td>abs</td><td class="num">0.6238</td></tr><tr><td>relu</td><td class="num">0.6244</td></tr><tr><td>neg</td><td class="num">0.6388</td></tr><tr><td>log</td><td class="num">1.0505</td></tr><tr><td>sqrt</td><td class="num">1.0469</td></tr><tr><td>reciprocal</td><td class="num">1.0578</td></tr><tr><td>sigmoid</td><td class="num">3.3453</td></tr><tr><td>tanh</td><td class="num">4.6134</td></tr><tr><td>silu</td><td class="num">3.3332</td></tr><tr><td>sub</td><td class="num">0.9991</td></tr><tr><td>div</td><td class="num">1.0465</td></tr><tr><td>max</td><td class="num">1.0066</td></tr><tr><td>min</td><td class="num">1.0050</td></tr><tr><td>copy</td><td class="num">0.0000</td></tr></table>
@@ -242,62 +254,235 @@ python layer_report.py</pre>
 <p>产物：<a href="layer_measured.csv">layer_measured.csv</a>（1890 行）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>、<a href="trace_ticks.csv">trace_ticks.csv</a>、<a href="trace_calibration.csv">trace_calibration.csv</a>、<a href="cv_measured.csv">cv_measured.csv</a>（315 行）、<a href="cv_validation.csv">cv_validation.csv</a>、<a href="cv_summary.csv">cv_summary.csv</a>、<a href="layer_results.csv">layer_results.csv</a>、<a href="layer_summary.csv">layer_summary.csv</a>、<a href="trace_compare_aiv_sub.svg">AIV sub 对照</a>、<a href="trace_compare_aiv_sigmoid.svg">AIV sigmoid 对照</a>、<a href="trace_compare_aic.svg">AIC 对照</a>。</p>
 <p class="small">参考格式：<a href="https://github.com/wang-chonghao/GTSim/tree/main/result">GTSim result</a> 的按算子/逐 tile 报告组织方式；本页数据来自 950PR 9579 实机，不是 GTSim 结果。</p>
 </section>
+<section id="qa">
+<h2>9. Q&amp;A：核数差分、4 个 tile 与误差抵消</h2>
+<h3>Q1　SoC 1c / 8c / 28c 和 NoC 代理差在哪？</h3>
+<p>它们不是两种独立的 NoC 测量，而是<b>同一次 32 tile、1 轮、热地址测量的不同写法</b>：SoC 1c/8c/28c 是绝对总时延；NoC 代理是其中 8 核与 1 核两个总时延的差。看下面的关系就清楚了：</p>
+<table>
+<tr><th>量</th><th>配置</th><th>含义 / 关系</th></tr>
+<tr><td>SoC 1c</td><td><code>T(1,32,hot,1)</code></td><td>1 核整次 kernel 的总时延，记为 A</td></tr>
+<tr><td>SoC 8c</td><td><code>T(8,32,hot,1)</code></td><td>8 核整次 kernel 的总时延，记为 B</td></tr>
+<tr><td>NoC 代理</td><td><code>B − A</code></td><td>直接由 SoC 8c 和 SoC 1c 相减，<b>不是第三次独立测量</b></td></tr>
+<tr><td>SoC 28c</td><td><code>T(28,32,hot,1)</code></td><td>28 核整次 kernel 的总时延，记为 C；它不进入 NoC 代理的计算</td></tr>
+</table>
+<p>所以 NoC 代理和“8 核相比 1 核增加的时间”看起来一样，是因为它本来就是这个差值。它们一个是总时延，一个是总时延的增量，不能相加（否则会重复计算）。例如 <code>reciprocal</code> 热地址下：SoC 1c = 27.929 µs，SoC 8c = 28.046 µs，NoC 代理 = 0.117 µs；而 SoC 28c = 29.013 µs 与这个 0.117 µs 无关。NoC 代理也只覆盖 1→8 核这一档；报告没有单独给出 1→28 核的代理列。</p>
+<p>另外一个关键点：这里的“NoC”仍是<b>代理</b>。差值里包含新增 7 个核自己的读 / 写 / 发射开销、共享端口 / 链路 / HBM 队列的竞争，以及随核数变化的尾部；它不是某个路由器的物理时延，也不是硬件计数器读数。</p>
+
+<h3>Q2　实测时间线里的 tile 0–3 是什么？为什么滚轮不是缩放图片了？</h3>
+<p><b>tile 0–3 是同一个核顺序处理的 4 个 tile（4 个 32 KiB 数据块）</b>，不是 4 个核、4 轮计算或 4 次重复实验。探针以 <code>1 core、tiles=4、scan</code> 运行：tile 0 先读、计算、写，然后 tile 1，依次到 tile 3。因此每张时间线图的上半部分有 4 行实测时间戳，下半部分有 4 行对应的仿真事件；AIV 每行是 read / compute / write，AIC 每行是 read / MTE1 / MAC / write。实测值来自 <a href="trace_ticks.csv"><code>trace_ticks.csv</code></a> 的 <code>start_tick / end_tick</code>，仿真值由 MultiSim 的事件队列以同样的 1 核、4 tile、scan 条件导出。</p>
+<p>之前的图只是把一张静态 SVG 图片整体放大、缩小，因此条带高度、文字和横轴一起被缩放。现在三张实测/仿真对照图已改成浏览器 Canvas 绘制的时间线：<b>滚轮只改变横轴的时间窗口</b>（以鼠标所在时刻为中心拉伸或压缩时间轴），拖动只平移时间窗口，双击或按钮恢复完整时间轴；行高、纵轴标签和 tile 0–3 的排列保持不变。图 1–3 的静态 SVG 仍作为导出文件保留在复现产物中，但页面中的主要交互不再缩放整张图片。</p>
+
+<h3>Q3　SoC 误差小、proxy 误差大：SoC 时间包含 proxy 吗？是不是高层掩盖了低层？</h3>
+<p>先把“包含”说精确：对于同一组核数 / tile / 地址模式，<b>总时延当然包含所有实际发生的等待与竞争</b>，而且数值上满足：</p>
+<ul>
+<li><code>SoC 8c = SoC 1c + NoC 代理</code>（所以 8c 总时延按构造包含 1→8 核的增量；SoC 1c 不包含它）。</li>
+<li><code>SoC 28c scan = SoC 28c hot + Storage 代理</code>（所以是 scan 的总时延包含存储差异；表中的 SoC 28c 是 hot，不包含 scan−hot 这个 Storage 代理）。</li>
+<li>容量代理同理：它属于高核数 ×64 块配置的 scan−hot 差，不是表中 SoC 1c/8c/28c 热地址列的一部分。</li>
+</ul>
+<p><b>是的，总时延误差可能掩盖代理误差</b>，但机制不是“SoC 是一个叫高层的独立物理层”，而是误差相加时的<b>抵消</b>和<b>分母效应</b>。以 <code>reciprocal</code> 为例：</p>
+<table>
+<tr><th>量</th><th class="num">实测 µs</th><th class="num">仿真 µs</th><th class="num">误差（仿真−实测）µs</th><th class="num">相对误差</th></tr>
+<tr><td>SoC 1c</td><td class="num">27.929</td><td class="num">26.005</td><td class="num">-1.924</td><td class="num">-6.89%</td></tr>
+<tr><td>NoC 代理（8c−1c）</td><td class="num">0.117</td><td class="num">3.761</td><td class="num">+3.644</td><td class="num">—</td></tr>
+<tr><td>SoC 8c</td><td class="num">28.046</td><td class="num">29.765</td><td class="num">+1.720</td><td class="num">+6.13%</td></tr>
+<tr><td>SoC 28c hot</td><td class="num">29.013</td><td class="num">31.694</td><td class="num">+2.682</td><td class="num">+9.24%</td></tr>
+<tr><td>Storage 代理（28c scan−hot）</td><td class="num">0.166</td><td class="num">1.193</td><td class="num">+1.027</td><td class="num">—</td></tr>
+<tr><td>SoC 28c scan</td><td class="num">29.179</td><td class="num">32.887</td><td class="num">+3.708</td><td class="num">+12.71%</td></tr>
+</table>
+<p>看 8c：<code>误差(SoC 8c) = 误差(SoC 1c) + 误差(NoC) = (−1.924) + (+3.644) = +1.720 µs</code>。NoC 代理高估了 3.644 µs，但 SoC 1c 又低估了 1.924 µs，两者在 8c 总和里抵消了一部分，所以 8c 的相对误差只有 6.13%。这个“小”不能说明 NoC 代理准确。</p>
+<p>看 Storage：<code>误差(scan) = 误差(hot) + 误差(Storage) = (+2.682) + (+1.027) = +3.708 µs</code>，这里没有抵消；但 1.027 µs 只占 29.179 µs 总时延约 3.5%，而它的相对误差看起来很大，是因为实测增量只有 0.166 µs。报告因此对 NoC / Storage / 容量误差只报<b>绝对 µs</b>，不对这些接近零的差分硬报百分比。</p>
+<div class="note"><b>结论：</b>SoC 是整次 kernel 的实测总时延；NoC / Storage / 容量是不同配置总时延的差分代理，不是独立层级。总时延误差可能因正负误差抵消而变小，也可能因分母很大而显得小；因此 SoC 误差小不等于低层代理准确，必须同时看绝对 µs 的 proxy 误差。</div>
+</section>
+<script id="trace-payload" type="application/json">{"aiv_sub":{"title":"AIV sub · 实测与仿真流水","stages":["read","compute","write"],"measured":{"0":{"read":[0.0,0.5180626646379716],"compute":[0.5180626646379716,0.7140863755820689],"write":[0.7140863755820689,0.9531152884169631]},"1":{"read":[0.9531152884169631,1.4351735979835698],"compute":[1.4351735979835698,1.6301971879534627],"write":[1.6301971879534627,1.8702262217625614]},"2":{"read":[1.8702262217625614,2.3512844103549635],"compute":[2.3512844103549635,2.5473081212990607],"write":[2.5473081212990607,2.7873371551081596]},"3":{"read":[2.7873371551081596,3.2713957066231756],"compute":[3.2713957066231756,3.467419417567273],"write":[3.467419417567273,3.7064483304021674]}},"sim":{"0":{"read":[0.0,0.4151878787878813],"write":[0.6968834206060632,0.870181998805117],"compute":[0.5001878787878813,0.6968834206060632]},"1":{"read":[0.955181998805117,1.3523698775929984],"write":[1.6340654194111803,1.789363997610234],"compute":[1.4373698775929984,1.6340654194111803]},"2":{"read":[1.874363997610234,2.2775518763981153],"write":[2.5592474182162968,2.720545996415347],"compute":[2.3625518763981153,2.5592474182162968]},"3":{"read":[2.805545996415347,3.2147338752032284],"write":[3.49642941702141,3.66372799522046],"compute":[3.2997338752032284,3.49642941702141]}},"barrier":{"0":[[0.4151878787878813,0.5001878787878813],[0.870181998805117,0.955181998805117]],"1":[[1.3523698775929984,1.4373698775929984],[1.789363997610234,1.874363997610234]],"2":[[2.2775518763981153,2.3625518763981153],[2.720545996415347,2.805545996415347]],"3":[[3.2147338752032284,3.2997338752032284]]},"max_us":3.7064483304021674,"write_label":"写 / MTE3"},"aiv_sigmoid":{"title":"AIV sigmoid · 实测与仿真流水","stages":["read","compute","write"],"measured":{"0":{"read":[0.0,0.31903859077126046],"compute":[0.31903859077126046,0.9751179498494639],"write":[0.9751179498494639,1.2141468626843581]},"1":{"read":[1.2141468626843581,1.5011815822810721],"compute":[1.5011815822810721,2.1572609413592754],"write":[2.1572609413592754,2.3972899751683743]},"2":{"read":[2.3972899751683743,2.6863249367134974],"compute":[2.6863249367134974,3.3424042957917006],"write":[3.3424042957917006,3.5824333296007995]},"3":{"read":[3.5824333296007995,3.8934709525784235],"compute":[3.8934709525784235,4.549550311656627],"write":[4.549550311656627,4.789579345465725]}},"sim":{"0":{"read":[0.0,0.21659393939394067],"write":[0.9601922739393953,1.133490852138449],"compute":[0.3015939393939407,0.9601922739393953]},"1":{"read":[1.2184908521384492,1.4170847915323899],"write":[2.1606831260778443,2.3159817042768944],"compute":[1.5020847915323898,2.1606831260778443]},"2":{"read":[2.4009817042768944,2.6055756436708353],"write":[3.3491739782162893,3.5104725564153396],"compute":[2.6905756436708352,3.3491739782162893]},"3":{"read":[3.5954725564153396,3.8060664958092802],"write":[4.549664830354734,4.716963408553784],"compute":[3.89106649580928,4.549664830354734]}},"barrier":{"0":[[0.21659393939394067,0.3015939393939407],[1.133490852138449,1.2184908521384492]],"1":[[1.4170847915323899,1.5020847915323898],[2.3159817042768944,2.4009817042768944]],"2":[[2.6055756436708353,2.6905756436708352],[3.5104725564153396,3.5954725564153396]],"3":[[3.8060664958092802,3.89106649580928]]},"max_us":4.789579345465725,"write_label":"写 / MTE3"},"aic_bmm128x128x64":{"title":"AIC bmm128x128x64 · 实测与仿真流水","stages":["read","mte1","mac","write"],"measured":{"0":{"read":[0.0,0.41505020429489997],"mte1":[0.41505020429489997,0.5540670197093364],"mac":[0.5540670197093364,0.7790942389053664],"write":[0.7790942389053664,1.0631285955794667]},"1":{"read":[1.0631285955794667,1.5321853324814139],"mte1":[1.5321853324814139,1.6702020269216458],"mac":[1.6702020269216458,1.890228641246653],"write":[1.890228641246653,2.172262755972344]},"2":{"read":[2.172262755972344,2.57331126662838],"mte1":[2.57331126662838,2.7123280820428164],"mac":[2.7123280820428164,2.9363551802646417],"write":[2.9363551802646417,3.2173891740161285]},"3":{"read":[3.2173891740161285,3.6184376846721644],"mte1":[3.6184376846721644,3.7574545000866006],"mac":[3.7574545000866006,3.981481598308426],"write":[3.981481598308426,4.264515834008322]}},"sim":{"0":{"read":[0.0,0.30589090909091055],"write":[0.6176339393939406,0.9133288546481771],"mte1":[0.3458909090909106,0.4073309090909106],"mac":[0.4073309090909106,0.5776339393939409]},"1":{"read":[0.9533288546481772,1.2612197637390883],"write":[1.5729627940421187,1.8506577092963552],"mte1":[1.301219763739088,1.362659763739088],"mac":[1.362659763739088,1.5329627940421184]},"2":{"read":[1.8906577092963552,2.1945486183872664],"write":[2.5062916486902966,2.7899865639445336],"mte1":[2.2345486183872665,2.2959886183872666],"mac":[2.2959886183872666,2.466291648690297]},"3":{"read":[2.829986563944533,3.1398774730354444],"write":[3.451620503338475,3.7413154185927113],"mte1":[3.1798774730354444,3.2413174730354446],"mac":[3.2413174730354446,3.411620503338475]}},"barrier":{"0":[[0.30589090909091055,0.3458909090909106],[0.5776339393939409,0.6176339393939407],[0.9133288546481771,0.9533288546481772]],"1":[[1.2612197637390883,1.301219763739088],[1.5329627940421184,1.5729627940421187],[1.8506577092963552,1.8906577092963552]],"2":[[2.1945486183872664,2.2345486183872665],[2.466291648690297,2.506291648690297],[2.7899865639445336,2.829986563944533]],"3":[[3.1398774730354444,3.1798774730354444],[3.411620503338475,3.451620503338475]]},"max_us":4.264515834008322,"write_label":"写 / Fixpipe"}}</script>
 <script>
 
 (function(){
-  var MIN=0.5, MAX=8.0;
-  document.querySelectorAll('.zoomview').forEach(function(view){
-    var img=view.querySelector('img');
-    if(!img) return;
-    var scale=1.0, tx=0.0, ty=0.0, dragging=false, lastX=0, lastY=0;
-    function apply(){ img.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')'; }
-    function reset(){ scale=1.0; tx=0.0; ty=0.0; apply(); }
-    function zoomAt(clientX, clientY, nextScale){
-      var r=view.getBoundingClientRect();
-      var x=clientX-r.left, y=clientY-r.top;
-      nextScale=Math.min(MAX, Math.max(MIN, nextScale));
-      var k=nextScale/scale;
-      tx=x-(x-tx)*k;
-      ty=y-(y-ty)*k;
-      scale=nextScale;
-      apply();
+  var node = document.getElementById('trace-payload');
+  if(!node) return;
+  var TRACE = JSON.parse(node.textContent);
+  var COLORS = {read:'#2563eb',compute:'#f59e0b',mte1:'#7c3aed',mac:'#f59e0b',write:'#059669',barrier:'#94a3b8'};
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+  function niceStep(span){
+    var raw = span / 8;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw || 1e-9)));
+    var n = raw / mag;
+    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return s * mag;
+  }
+  document.querySelectorAll('canvas.tracetime').forEach(function(canvas){
+    var key = canvas.getAttribute('data-case');
+    var d = TRACE[key];
+    if(!d) return;
+    var ctx = canvas.getContext('2d');
+    var H = 330, L = 64, R = 16, TOP1 = 28, TOP2 = 168, ROW = 25, AXIS = 292;
+    var W = 900, viewStart = 0, viewEnd = d.max_us || 1, dragging = null;
+    var figure = canvas.closest('figure');
+    var rangeEl = figure ? figure.querySelector('.timerange') : null;
+    var bar = figure ? figure.querySelector('.timebar') : null;
+    function font(px, weight){ return (weight || '400') + ' ' + px + 'px "Microsoft YaHei","Segoe UI",sans-serif'; }
+    function plotW(){ return Math.max(10, W - L - R); }
+    function X(t){ return L + (t - viewStart) / (viewEnd - viewStart) * plotW(); }
+    function setRange(){
+      if(!rangeEl) return;
+      var span = viewEnd - viewStart;
+      var dig = span < 0.1 ? 4 : span < 1 ? 3 : 2;
+      rangeEl.textContent = '时间窗口 ' + viewStart.toFixed(dig) + ' – ' + viewEnd.toFixed(dig) + ' µs';
     }
-    view.addEventListener('wheel', function(e){
-      if(!e.deltaY) return;
+    function fit(){
+      var cssW = canvas.getBoundingClientRect().width || 900;
+      var dpr = window.devicePixelRatio || 1;
+      W = cssW;
+      canvas.width = Math.max(1, Math.round(cssW * dpr));
+      canvas.height = Math.round(H * dpr);
+      canvas.style.height = H + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function panel(top, title, data, gaps){
+      ctx.fillStyle = '#0f172a';
+      ctx.font = font(12, '700');
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(title, L, top - 10);
+      var tiles = Object.keys(data).map(Number).sort(function(a,b){ return a - b; });
+      for(var k = 0; k < tiles.length; k++){
+        var t = tiles[k], y = top + k * ROW;
+        ctx.font = font(11, '400');
+        ctx.fillStyle = '#334155';
+        ctx.textAlign = 'left';
+        ctx.fillText('tile ' + t, 8, y + 14);
+        if(gaps && gaps[t]){
+          for(var j = 0; j < gaps[t].length; j++){
+            var ga = gaps[t][j][0], gb = gaps[t][j][1];
+            if(gb <= ga) continue;
+            var gx0 = Math.max(L, X(ga)), gx1 = Math.min(W - R, X(gb));
+            if(gx1 > gx0){
+              ctx.fillStyle = COLORS.barrier;
+              ctx.globalAlpha = 0.72;
+              ctx.fillRect(gx0, y + 2, Math.max(1, gx1 - gx0), 18);
+              ctx.globalAlpha = 1;
+            }
+          }
+        }
+        for(var si = 0; si < d.stages.length; si++){
+          var st = d.stages[si];
+          var span = data[t] ? data[t][st] : null;
+          if(!span || span[1] <= span[0]) continue;
+          var bx0 = Math.max(L, X(span[0])), bx1 = Math.min(W - R, X(span[1]));
+          if(bx1 > bx0){
+            ctx.fillStyle = COLORS[st] || '#334155';
+            ctx.fillRect(bx0, y + 2, Math.max(1, bx1 - bx0), 18);
+          }
+        }
+      }
+    }
+    function draw(){
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, W, H);
+      var span = viewEnd - viewStart;
+      var step = niceStep(span);
+      var first = Math.ceil(viewStart / step - 1e-9) * step;
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      for(var g = first; g <= viewEnd + step * 1e-6; g += step){
+        var gx = X(g);
+        if(gx < L - 0.5 || gx > W - R + 0.5) continue;
+        ctx.beginPath();
+        ctx.moveTo(gx, 20);
+        ctx.lineTo(gx, AXIS);
+        ctx.stroke();
+      }
+      panel(TOP1, '实测 · SYS_CNT 时间戳（阶段含 barrier）', d.measured, null);
+      panel(TOP2, '仿真 · MultiSim 事件日历', d.sim, d.barrier);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(L, AXIS);
+      ctx.lineTo(W - R, AXIS);
+      ctx.stroke();
+      ctx.font = font(10.5, '400');
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'center';
+      var decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+      for(var a = first; a <= viewEnd + step * 1e-6; a += step){
+        var ax = X(a);
+        if(ax < L - 0.5 || ax > W - R + 0.5) continue;
+        ctx.strokeStyle = '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(ax, AXIS);
+        ctx.lineTo(ax, AXIS + 5);
+        ctx.stroke();
+        ctx.fillText(a.toFixed(decimals), ax, AXIS + 19);
+      }
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText('时间 / µs', W - R, AXIS + 19);
+      setRange();
+    }
+    function reset(){ viewStart = 0; viewEnd = d.max_us || 1; draw(); }
+    function zoomAt(px, factor){
+      var frac = clamp((px - L) / plotW(), 0, 1);
+      var span = viewEnd - viewStart;
+      var max = d.max_us || 1;
+      var minSpan = Math.max(0.02, max / 2000);
+      var t = viewStart + frac * span;
+      var newSpan = clamp(span * factor, minSpan, max);
+      var start = clamp(t - frac * newSpan, 0, max - newSpan);
+      viewStart = start;
+      viewEnd = start + newSpan;
+      draw();
+    }
+    function centerZoom(f){ zoomAt(L + plotW() / 2, f); }
+    function refit(){ fit(); draw(); }
+    refit();
+    canvas.addEventListener('wheel', function(e){
+      var r = canvas.getBoundingClientRect();
+      var px = e.clientX - r.left;
+      if(px < L || px > W - R || dragging) return;
       e.preventDefault();
-      zoomAt(e.clientX, e.clientY, scale*Math.exp(-e.deltaY*0.0015));
+      zoomAt(px, Math.exp(e.deltaY * 0.0015));
     }, {passive:false});
-    view.addEventListener('pointerdown', function(e){
-      if(e.button!==0) return;
-      dragging=true; lastX=e.clientX; lastY=e.clientY;
-      view.classList.add('dragging');
-      view.setPointerCapture(e.pointerId);
+    canvas.addEventListener('pointerdown', function(e){
+      if(e.button !== 0) return;
+      dragging = {x:e.clientX, start:viewStart, end:viewEnd};
+      canvas.classList.add('dragging');
+      canvas.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
-    view.addEventListener('pointermove', function(e){
+    canvas.addEventListener('pointermove', function(e){
       if(!dragging) return;
-      tx+=e.clientX-lastX; ty+=e.clientY-lastY;
-      lastX=e.clientX; lastY=e.clientY;
-      apply();
+      var dx = e.clientX - dragging.x;
+      var span = dragging.end - dragging.start;
+      var max = d.max_us || 1;
+      var ns = clamp(dragging.start - dx * span / plotW(), 0, max - span);
+      viewStart = ns;
+      viewEnd = ns + span;
+      draw();
     });
     function endDrag(e){
-      dragging=false;
-      view.classList.remove('dragging');
-      try { view.releasePointerCapture(e.pointerId); } catch(_) {}
+      if(!dragging) return;
+      dragging = null;
+      canvas.classList.remove('dragging');
+      try{ canvas.releasePointerCapture(e.pointerId); }catch(_){}
     }
-    view.addEventListener('pointerup', endDrag);
-    view.addEventListener('pointercancel', endDrag);
-    view.addEventListener('dblclick', reset);
-    if(view.parentElement){
-      view.parentElement.querySelectorAll('.zb').forEach(function(b){
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('dblclick', reset);
+    if(bar){
+      bar.querySelectorAll('button').forEach(function(b){
         b.addEventListener('click', function(e){
-          e.stopPropagation();
-          var act=b.getAttribute('data-act');
-          if(act==='reset'){ reset(); return; }
-          var r=view.getBoundingClientRect();
-          zoomAt(r.left+r.width/2, r.top+r.height/2, scale*(act==='in'?1.25:0.8));
+          e.preventDefault();
+          var act = b.getAttribute('data-act');
+          if(act === 'reset') reset();
+          else if(act === 'in') centerZoom(1 / 1.25);
+          else if(act === 'out') centerZoom(1.25);
         });
       });
+    }
+    if(window.ResizeObserver){
+      new ResizeObserver(refit).observe(canvas);
+    }else{
+      window.addEventListener('resize', refit);
     }
   });
 })();
