@@ -43,7 +43,7 @@
 
 [原有 9 个模型/报告模块的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。当前共有 30 项 Python 测试；其中新增的 `test_layer_ops` 覆盖新增 AIV 算子、AIC 形状、`hot` 足迹、`mmad_issue_cycles` 和事件流水辅助函数。`coverage.txt` 生成于 2026-12-14，尚未计入本轮新增的 `layers.py` / `layer_report.py`，因此不能把旧的 100% 数字理解为整个仓库的完整覆盖率。
 
-2026-12-17 的新增算子、管道与误差结果见 [分层实测报告](layer_report.html)、[21 样本原始计时](layer_measured.csv)、[msprof 管道占用](layer_pipeline.csv) 和 [仿真对比](layer_results.csv)。新增测量使用卡 2（100 MHz 的卡 1 已排除）和 5 次预热 / 21 次事件采样取平均。
+2026-12-17 的新增算子、管道与误差结果见 [分层实测报告](layer_report.html)、[21 样本原始计时](layer_measured.csv)、[msprof 管道占用](layer_pipeline.csv) 和 [仿真对比](layer_results.csv)。新增测量使用卡 2（100 MHz 的卡 1 已排除）和 5 次预热 / 21 次事件采样取平均。`trace_probe.asc` 通过 `GetSystemCycle()`（校准约 1 GHz，1 tick ≈ 1 ns）记录 SYS_CNT 实测阶段时间戳，报告第 3 节把 AIV sub/sigmoid 与 AIC `bmm128x128x64` 的实测流水与同层级仿真流水并排展示；`trace_ticks.csv`、`trace_calibration.csv` 和 `trace_compare_*.svg` 是原始时间戳与对照图。
 
 [graphs.py](graphs.py) 用 NumPy 比较分块 Attention、FlashAttention 风格在线归一化、门控 MLP、Top-1 MoE 和带交叉注意力的 Transformer 子层与参考实现。固定种子、FP64、128 行查询和 256 行键值，另含尾块。最大绝对差低于 4.0e-15。[结果](graph_checks.csv) 中的时延是等效阶段成本相加，不含完整融合、格式转换和路由通信。这些图没有在 NPU 上执行，不计入设备误差。尚未覆盖任意计算图、真实物理 NoC 计数器、多卡互联和融合内核的逐指令执行。
 

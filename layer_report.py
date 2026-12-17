@@ -107,6 +107,136 @@ def trace_svg(c, op, out, title, subtitle):
     (ROOT / out).write_text('\n'.join(parts), encoding='utf-8')
 
 
+def load_ticks():
+    rows = read_csv('trace_ticks.csv')
+    cal = read_csv('trace_calibration.csv')
+    ticks_per_us = 1000.0
+    if len(cal) >= 2:
+        a, b = cal[-2], cal[-1]
+        t1 = int(a['end_tick']) - int(a['start_tick'])
+        t2 = int(b['end_tick']) - int(b['start_tick'])
+        e1, e2 = float(a['event_us']), float(b['event_us'])
+        if e2 > e1:
+            ticks_per_us = (t2 - t1) / (e2 - e1)
+    groups = defaultdict(dict)
+    for r in rows:
+        groups[r['op']].setdefault(int(r['tile']), {})[r['stage']] = (
+            int(r['start_tick']), int(r['end_tick']))
+    return groups, ticks_per_us
+
+
+def trace_compare_svg(c, trace_op, sim_op, groups, ticks_per_us, out, title):
+    meas = groups[trace_op]
+    stages = ['read', 'mte1', 'mac', 'write'] if sim_op in CUBE else ['read', 'compute', 'write']
+    t0 = min(meas[t][stages[0]][0] for t in meas)
+    measured = {}
+    for t in sorted(meas):
+        measured[t] = {}
+        for stage in stages:
+            a, b = meas[t][stage]
+            measured[t][stage] = ((a - t0) / ticks_per_us, (b - t0) / ticks_per_us)
+    s, phases = trace_case(c, sim_op, cores=1, tiles=4, hot=0, miss=False)
+    shift = phases[(0, 0)][0]
+    sim = {}
+    barrier = {}
+    for t in range(4):
+        read = phases[(0, 2 * t)]
+        write = phases[(0, 2 * t + 1)]
+        compute_start = read[1] + c['barrier_ns'] + s.dma
+        sim[t] = {
+            'read': ((read[0] - shift) / 1000, (read[1] - shift) / 1000),
+            'write': ((write[0] - shift) / 1000, (write[1] - shift) / 1000),
+        }
+        barrier[t] = [((read[1] - shift) / 1000, (compute_start - shift) / 1000)]
+        if sim_op in CUBE:
+            m, k, n = CUBE[sim_op]
+            cycles = (c['mmad_start_cycles'] + m * k * n / 4096 * c['mmad_cycles_per_fractal']
+                      + c.get('mmad_issue_cycles', 0))
+            mte1 = s.read / c['l1_to_l0_GBs'] / 1000
+            mac = cycles * 1000 / c['mhz'] / 1000
+            rest = max(0.0, (write[0] - compute_start) / 1000 - mte1 - mac)
+            pos = (compute_start - shift) / 1000
+            sim[t]['mte1'] = (pos, pos + mte1)
+            sim[t]['mac'] = (pos + mte1, pos + mte1 + mac)
+            if rest > 1e-9:
+                barrier.setdefault(t, []).append((pos + mte1 + mac, pos + mte1 + mac + rest))
+        else:
+            sim[t]['compute'] = ((compute_start - shift) / 1000, (write[0] - shift) / 1000)
+        if t + 1 < 4:
+            barrier.setdefault(t, []).append(((write[1] - shift) / 1000,
+                                              (phases[(0, 2 * (t + 1))][0] - shift) / 1000))
+    max_us = max([b for d in measured.values() for a, b in d.values()] +
+                 [b for d in sim.values() for a, b in d.values()])
+    max_us = max(max_us, 0.1)
+    width, height = 1180, 450
+    left, right = 84, 26
+    plot_w = width - left - right
+    row_h = 30
+    def X(v):
+        return left + v / max_us * plot_w
+    colors = {'read': '#2563eb', 'compute': '#f59e0b', 'mte1': '#7c3aed',
+              'mac': '#f59e0b', 'write': '#059669', 'barrier': '#94a3b8'}
+    labels = {'read': 'read / MTE2', 'compute': 'compute', 'mte1': 'MTE1',
+              'mac': 'MAC', 'write': 'write / Fixpipe' if sim_op in CUBE else 'write / MTE3'}
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
+        f'font-family="Microsoft YaHei, Segoe UI, sans-serif">',
+        f'<rect width="{width}" height="{height}" fill="#f8fafc"/>',
+        f'<text x="22" y="24" font-size="17" font-weight="700" fill="#0f172a">{title}</text>',
+        f'<text x="22" y="42" font-size="11.5" fill="#64748b">1 core · 4 tiles · scan · 以首个读阶段对齐；实测阶段含 barrier，仿真阶段另画灰色 barrier/DMA</text>',
+    ]
+    # legend
+    lx = 470
+    for name in stages + ['barrier']:
+        ch = '#94a3b8' if name == 'barrier' else colors[name]
+        parts.append(f'<rect x="{lx}" y="16" width="13" height="13" rx="3" fill="{ch}"/>')
+        parts.append(f'<text x="{lx+18}" y="27" font-size="11" fill="#334155">{labels.get(name,name)}</text>')
+        lx += 135 if name == 'read' else 110
+    def panel(y, title_label, data, gaps=None, total_label=False):
+        parts.append(f'<text x="22" y="{y-10}" font-size="13" font-weight="700" fill="#0f172a">{title_label}</text>')
+        axis_y = y + 4 * row_h + 8
+        for k in range(int(max_us) + 2):
+            if k > max_us + 1e-9:
+                break
+            xx = X(k)
+            parts.append(f'<line x1="{xx:.1f}" y1="{y-4}" x2="{xx:.1f}" y2="{axis_y}" stroke="#e2e8f0"/>')
+        for t in range(4):
+            yy = y + t * row_h
+            parts.append(f'<text x="22" y="{yy+20}" font-size="11.5" fill="#334155">tile {t}</text>')
+            if gaps:
+                for a, b in gaps.get(t, []):
+                    if b > a:
+                        parts.append(
+                            f'<rect x="{X(a):.1f}" y="{yy}" width="{max(0.7,X(b)-X(a)):.1f}" '
+                            f'height="20" fill="{colors["barrier"]}" opacity="0.7">'
+                            f'<title>barrier/DMA {a:.3f}–{b:.3f} µs</title></rect>')
+            for stage in stages:
+                a, b = data[t][stage]
+                if b <= a:
+                    continue
+                parts.append(
+                    f'<rect x="{X(a):.1f}" y="{yy}" width="{max(0.7,X(b)-X(a)):.1f}" '
+                    f'height="20" fill="{colors[stage]}"><title>{labels[stage]} '
+                    f'{a:.3f}–{b:.3f} µs</title></rect>')
+        parts.append(f'<line x1="{left}" y1="{axis_y}" x2="{width-right}" y2="{axis_y}" stroke="#94a3b8"/>')
+        for k in range(int(max_us) + 2):
+            if k > max_us + 1e-9:
+                break
+            xx = X(k)
+            parts.append(f'<line x1="{xx:.1f}" y1="{axis_y}" x2="{xx:.1f}" y2="{axis_y+5}" stroke="#94a3b8"/>')
+            parts.append(f'<text x="{xx:.1f}" y="{axis_y+17}" font-size="10.5" fill="#64748b" text-anchor="middle">{k}</text>')
+        parts.append(f'<text x="{width-right}" y="{axis_y+17}" font-size="10.5" fill="#64748b" text-anchor="end">µs</text>')
+    panel(92, '实测 · SYS_CNT 时间戳（阶段间 PipeBarrier）', measured)
+    panel(272, '仿真 · MultiSim 事件日历', sim, barrier)
+    parts.append('</svg>')
+    (ROOT / out).write_text('\n'.join(parts), encoding='utf-8')
+    meas_avg = {st: statistics.mean((measured[t][st][1] - measured[t][st][0]) for t in measured)
+                for st in stages}
+    sim_avg = {st: statistics.mean((sim[t][st][1] - sim[t][st][0]) for t in sim)
+               for st in stages}
+    return meas_avg, sim_avg
+
+
 def pipeline_rows():
     rows = read_csv('layer_pipeline.csv')
     return {r['op']: r for r in rows if r['block'] == '1'}
@@ -140,6 +270,36 @@ def main():
               'AIV sub · 仿真流水', '1 core · 4 tiles · hot=1 · hit 服务 · 模型事件轨迹')
     trace_svg(c, 'bmm128x128x64', 'layer_trace_aic.svg',
               'AIC bmm128x128x64 · 仿真流水', '1 core · 4 tiles · hot=1 · hit 服务 · 模型事件轨迹')
+    trace_groups, ticks_per_us = load_ticks()
+    trace_cases = [
+        ('aiv_sub', 'sub', 'trace_compare_aiv_sub.svg',
+         'AIV sub · 实测与仿真流水'),
+        ('aiv_sigmoid', 'sigmoid', 'trace_compare_aiv_sigmoid.svg',
+         'AIV sigmoid · 实测与仿真流水'),
+        ('aic_bmm128x128x64', 'bmm128x128x64', 'trace_compare_aic.svg',
+         'AIC bmm128x128x64 · 实测与仿真流水'),
+    ]
+    trace_stats = {}
+    for trace_op, sim_op, out, title in trace_cases:
+        meas_avg, sim_avg = trace_compare_svg(c, trace_op, sim_op, trace_groups,
+                                               ticks_per_us, out, title)
+        trace_stats[sim_op] = (meas_avg, sim_avg)
+    trace_stat_rows = []
+    trace_labels = {
+        'sub': ('AIV sub', ['read', 'compute', 'write']),
+        'sigmoid': ('AIV sigmoid', ['read', 'compute', 'write']),
+        'bmm128x128x64': ('AIC bmm128x128x64', ['read', 'mte1', 'mac', 'write']),
+    }
+    for op, (name, stages) in trace_labels.items():
+        meas_avg, sim_avg = trace_stats[op]
+        for stage in stages:
+            m = meas_avg[stage] * 1000
+            s = sim_avg[stage] * 1000
+            trace_stat_rows.append(
+                f'<tr><td>{name}</td><td>{stage}</td>'
+                f'<td class="num">{m:.1f}</td><td class="num">{s:.1f}</td>'
+                f'<td class="num">{m - s:+.1f}</td></tr>'
+            )
 
     soc = [r for r in results if r['metric'] == 'SoC' and r['error_pct']]
     aiv = [r for r in soc if not r['op'].startswith('bmm')]
@@ -301,14 +461,21 @@ a{{color:#0f766e}}
 </section>
 
 <section>
-<h2>3. 流水：实测管道占用与仿真时间线</h2>
+<h2>3. 流水：实测管道、实测时间戳与对应仿真时间线</h2>
 <h3>3.1 实测 msprof PipeUtilization（1 核）</h3>
 <p>由 CANN <code>msprof --aic-metrics=PipeUtilization</code> 采集；AIV 显示 Vector / MTE2 / MTE3 / Scalar，AIC 显示 MAC / MTE1 / MTE2 / Fixpipe / Scalar。各管道可重叠，条形按各管道时间之和归一，只表示占用构成，不是逐周期时序。</p>
 <table><tr><th>算子</th><th class="num">任务 µs</th><th>管道构成</th><th>数值</th></tr>{pipe_table(aiv_rows)}</table>
-<h3>3.2 仿真单核流水时间线</h3>
-<figure><img src="layer_trace_aiv.svg" alt="AIV sub 仿真流水"><figcaption>图 1　AIV <code>sub</code>：1 核、4 tile、热地址、hit 服务。蓝=读（MTE2），橙=计算 + stage，绿=写（MTE3），灰=barrier/DMA。</figcaption></figure>
-<figure><img src="layer_trace_aic.svg" alt="AIC bmm128x128x64 仿真流水"><figcaption>图 2　AIC <code>bmm128x128x64</code>：1 核、4 tile、热地址、hit 服务。该时间线由模型事件队列导出，不是硬件周期级 trace。</figcaption></figure>
-<p class="small">AIV 读 8/16 个 4 KiB 分片、写 8 个；AIC 按 M×K、K×N 读入，Fixpipe 写回 M×N。每 tile 的读、计算、写窗口和 barrier 间隔均来自 <code>Stream</code> / <code>schedule</code> 事件。与实际 msprof 管道占比对照，可定位模型对 MTE1 / 写回和尾部等待的低估。</p>
+<h3>3.2 实测时间戳流水与对应仿真流水</h3>
+<p>实测流水由 <code>trace_probe.asc</code> 在设备上用 <code>GetSystemCycle()</code> 记录：1 核、4 tile、扫描地址，每阶段前后插入 <code>PipeBarrier</code> 以保证时间戳落在阶段边界。两次校准循环（2048 / 8192 次 UB 内 Sub）得到 <b>{ticks_per_us:.1f} ticks/µs</b>（约 1 GHz，1 tick ≈ 1 ns）。因此实测阶段区间包含 barrier 时间，且是<b>串行化的阶段时间线</b>；它不是生产内核的重叠流水。仿真面板为同一算子、1 核、4 tile、scan 地址的事件日历，按首个读阶段对齐；仿真灰色区是显式 barrier/DMA，AIC 的计算区拆成 MTE1 + MAC + barrier。</p>
+<figure><img src="trace_compare_aiv_sub.svg" alt="AIV sub 实测与仿真流水"><figcaption>图 1　AIV <code>sub</code>：上=实测 SYS_CNT 时间戳，下=仿真事件日历。蓝=读/MTE2，橙=计算，绿=写/MTE3，灰=barrier/DMA；AIC 的 MTE1 为紫色。</figcaption></figure>
+<figure><img src="trace_compare_aiv_sigmoid.svg" alt="AIV sigmoid 实测与仿真流水"><figcaption>图 2　AIV <code>sigmoid</code>：同一层级。计算阶段明显变长，读/写仍由 MTE2/MTE3 承担。</figcaption></figure>
+<figure><img src="trace_compare_aic.svg" alt="AIC bmm128x128x64 实测与仿真流水"><figcaption>图 3　AIC <code>bmm128x128x64</code>：实测阶段为 MTE2 / MTE1 / MAC / Fixpipe；仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。</figcaption></figure>
+<h3>3.3 阶段平均耗时对照（ns / tile）</h3>
+<p>下表为 4 个 tile 的平均值。实测列含该阶段后的 barrier；仿真列不含灰色 barrier/DMA，因此应结合图中灰色间隔阅读。AIC 的 MTE1/MAC 在仿真中由模型参数拆出。</p>
+<table><tr><th>案例</th><th>阶段</th><th class="num">实测 ns</th><th class="num">仿真 ns</th><th class="num">差 (实测−仿真)</th></tr>
+{''.join(trace_stat_rows)}
+</table>
+<p class="small">层级对应：AIV read = MTE2（GM/NoC/UB 侧），compute = Vector（核/执行单元），write = MTE3（UB→GM）；AIC read = MTE2（GM→L1），MTE1 = L1→L0，MAC = Cube，write = Fixpipe。单位与阶段定义在实测和仿真之间一致；差异主要来自时间戳探针的 barrier 产物、模型对 MTE1/写回的固定开销估计，以及真实流水重叠。</p>
 </section>
 
 <section>
@@ -349,7 +516,7 @@ a{{color:#0f766e}}
 <li><b>校准：</b>用 1 核 17 轮差分拟合新 AIV 算子的 <code>vector_cost</code>，写入 <code>pr9579.json</code>；AIC 新形状沿用现有形状公式。</li>
 <li><b>hot / scan：</b><code>Stream</code> / <code>predict</code> 增加 <code>hot</code> 参数；热地址工作集按每核单份缓冲计算，便于同实测容量扫描对照。</li>
 <li><b>设备门禁：</b><code>collect.py</code> 增加 <code>--device</code> 锁卡；本轮据此避开 100 MHz 的卡 1。</li>
-<li><b>测量流水：</b>新增 <code>layer_measured.csv</code>（21 样本原始行）、<code>layer_pipeline.csv</code>（msprof 管道占用）、<code>layers.py</code> / <code>layer_report.py</code>；本页和演示流水 SVG 可复现。</li>
+<li><b>测量流水：</b>新增 <code>layer_measured.csv</code>（21 样本原始行）、<code>layer_pipeline.csv</code>（msprof 管道占用）、<code>trace_probe.asc</code> / <code>trace_ticks.csv</code> / <code>trace_calibration.csv</code>（SYS_CNT 实测时间戳）、<code>layers.py</code> / <code>layer_report.py</code>；本页和流水 SVG 可复现。</li>
 <li><b>预留：</b><code>multisim.py</code> 与 <code>extended.py</code> 支持可选 <code>mmad_issue_cycles</code>，默认 0；本轮不改变已验证基线。</li>
 </ul>
 <table><tr><th>新增 vector_cost</th><th class="num">值</th></tr>{vector_rows}</table>
@@ -363,11 +530,13 @@ a{{color:#0f766e}}
 source /usr/local/Ascend/cann-9.1.0/set_env.sh
 bisheng -O2 --npu-arch=dav-3510 layer_probe.asc -o layer -lascendcl -lruntime -lstdc++ -lm
 python3 collect.py layer --device 2
+bisheng -O2 --npu-arch=dav-3510 trace_probe.asc -o trace_probe -lascendcl -lruntime -lstdc++ -lm
+./trace_probe 2          # 写出 trace_ticks.csv / trace_calibration.csv
 
 # 生成误差与报告（仓库根目录）
 python layers.py
 python layer_report.py</pre>
-<p>产物：<a href="layer_measured.csv">layer_measured.csv</a>（1890 行原始样本）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 管道占用）、<a href="layer_results.csv">layer_results.csv</a>（全部对比行）、<a href="layer_summary.csv">layer_summary.csv</a>（逐算子汇总）、<a href="layer_trace_aiv.svg">AIV 流水</a>、<a href="layer_trace_aic.svg">AIC 流水</a>。</p>
+<p>产物：<a href="layer_measured.csv">layer_measured.csv</a>（1890 行原始样本）、<a href="layer_pipeline.csv">layer_pipeline.csv</a>（msprof 管道占用）、<a href="trace_ticks.csv">trace_ticks.csv</a>、<a href="trace_calibration.csv">trace_calibration.csv</a>、<a href="layer_results.csv">layer_results.csv</a>、<a href="layer_summary.csv">layer_summary.csv</a>、<a href="trace_compare_aiv_sub.svg">AIV sub 对照</a>、<a href="trace_compare_aiv_sigmoid.svg">AIV sigmoid 对照</a>、<a href="trace_compare_aic.svg">AIC 对照</a>。</p>
 <p class="small">参考格式：<a href="https://github.com/wang-chonghao/GTSim/tree/main/result">GTSim result</a> 的按算子/逐 tile 报告组织方式；本页数据来自 950PR 9579 实机，不是 GTSim 结果。</p>
 </section>
 '''
