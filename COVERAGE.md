@@ -41,13 +41,15 @@
 
 ## 软件和计算图覆盖
 
-[原有 9 个模型/报告模块的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。当前共有 33 项 Python 测试；其中新增的 `test_layer_ops` 覆盖新增 AIV 算子、AIC 形状、`hot` 足迹、`mmad_issue_cycles` 和事件流水辅助函数，`test_cv_summary` 检查 CV 汇总与校验数据，`test_trace_cores` 检查 8 核时间戳数据，`test_complex_ops` 检查复杂算子样本、汇总和 roofline 定义。`coverage.txt` 生成于 2026-12-14，尚未计入本轮新增的 `layers.py` / `layer_report.py`，因此不能把旧的 100% 数字理解为整个仓库的完整覆盖率。
+[原有 9 个模型/报告模块的覆盖报告](coverage.txt) 由 coverage.py 7.10.7 生成。当前共有 34 项 Python 测试；其中新增的 `test_layer_ops` 覆盖新增 AIV 算子、AIC 形状、`hot` 足迹、`mmad_issue_cycles` 和事件流水辅助函数，`test_cv_summary` 检查 CV 汇总与校验数据，`test_trace_cores` 检查 8 核时间戳数据，`test_complex_ops` 检查复杂算子样本、汇总和 roofline 定义，`test_fused_pipe` 检查内置融合算子的实测/仿真流水数据。`coverage.txt` 生成于 2026-12-14，尚未计入本轮新增的 `layers.py` / `layer_report.py`，因此不能把旧的 100% 数字理解为整个仓库的完整覆盖率。
 
 2026-12-17 的新增算子、管道与误差结果见 [分层实测报告](layer_report.html)、[21 样本原始计时](layer_measured.csv)、[msprof 管道占用](layer_pipeline.csv) 和 [仿真对比](layer_results.csv)。新增测量使用卡 2（100 MHz 的卡 1 已排除）和 5 次预热 / 21 次事件采样取平均。`trace_probe.asc` 通过 `GetSystemCycle()`（校准约 1 GHz，1 tick ≈ 1 ns）记录 SYS_CNT 实测阶段时间戳；时间为 **8 核 × 4 tile**，每个过程组（read/compute/write 或 read/MTE1/MAC/write）内 core 0–7 各一行。报告第 3 节把 AIV sub/sigmoid 与 AIC `bmm128x128x64` 的实测流水与同层级仿真流水并排展示；`trace_ticks.csv`、`trace_calibration.csv` 和 `trace_compare_*.svg` 是原始时间戳与对照图。
 
 CV 融合部分见 `cv_probe_kernel.cpp`、`cv_probe_host.cpp` 与 `build_cv.sh`：5 个 `KERNEL_TYPE_MIX_AIC_1_2` 单 kernel 算子（mm+add / mm+relu / mm+sigmoid / mm+tanh / mm+silu），AIC 先把 GEMM 写到 GM 临时区，再经 `CrossCoreSetFlag/WaitFlag` 交给两个 AIV 激活；1/8/28 blocks、4 tiles、首末 block 与 CPU LUT 参考一致。报告第 4 节给出实测和 AIC/AIV 分段模型；流水图支持滚轮缩放、拖动平移与重置。原始数据是 `cv_measured.csv` / `cv_validation.csv`，汇总为 `cv_summary.csv`。
 
 复杂算子补充见 `complex_measure.py` / `complex_model.py` / `complex_analyze.py`：在 950PR 卡 2 上用 `torch_npu` 测量 MHA BHSD/BSHD/inference、GQA forward/decode、Attention Sink（含 128-key window）、mHC pre/post/Sinkhorn、routed MoE、split-K GEMM 和 SwiGLU MLP（多数对准参考 GTSim 的 case 形状，SwiGLU MLP 为同类补充），共 13 个配置、273 条样本。由于现有 128×128×64 单块 AIC 模型缺少跨 tile 的 A/B 复用，不能直接逐块外推大 GEMM；报告第 2.6 节给出实测中位数和基于 950PR 峰值算力/带宽的 roofline 下界（378.5 TFLOP/s、1600 GB/s、2 µs launch），并明确它不计入简单算子的 SoC MAPE。GTSim 主分支（2dc569a）没有 AscendC 实现，只有 PPU/H100 的 TileLang TIR/模拟器；950PR 侧使用 CANN 内置 AscendC 算子。复杂算子的细粒度 tile-reuse 仿真仍是后续工作。
+
+内置融合算子流水补充：`msprof op --aic-metrics=PipeTimeline` 在卡 2 上采到 `FlashAttentionScore`（MHA BHSD）和 `MhcPost`（mHC post）的 core0 组时间线，kernel task 为 11.283 / 121.283 µs；`fused_pipe_bench.py` 复现负载，原始 trace 保存为 `fused_pipe_*_trace.json.gz`，`fused_pipe_build.py` 生成 `fused_pipe.json` 和 `fused_pipe_summary.csv`。报告第 3.4 节将实测流水与 MultiSim 对照：MHA 用单 head 的 QK→softmax→PV 阶段模型（13.523 µs，对照 core0 轨迹 13.777 µs），mHC post 用 56×35 swiglu 等效 AIV tile 代理（143.224 µs，加权模型 133.620 µs，对照 task 121.283 µs）。三种窗口（kernel task / core0 trace / 整次调用 event）在正文和表中分别列出；mHC post 代理只用于检查流量与 AIV 流水形状，现有 MultiSim 仍没有融合 kernel 的指令级调度或 AIC/AIV 跨核重叠模型。
 
 [graphs.py](graphs.py) 用 NumPy 比较分块 Attention、FlashAttention 风格在线归一化、门控 MLP、Top-1 MoE 和带交叉注意力的 Transformer 子层与参考实现。固定种子、FP64、128 行查询和 256 行键值，另含尾块。最大绝对差低于 4.0e-15。[结果](graph_checks.csv) 中的时延是等效阶段成本相加，不含完整融合、格式转换和路由通信。这些图没有在 NPU 上执行，不计入设备误差。尚未覆盖任意计算图、真实物理 NoC 计数器、多卡互联和融合内核的逐指令执行。
 
@@ -81,4 +83,7 @@ bisheng -O2 -DCHECK_GRID --npu-arch=dav-3510 extended.asc -o check_grid -lascend
 python3 collect.py extended
 python3 collect.py check_grid
 ~/.venvs/swiglu950/bin/python complex_measure.py
+msprof op --kernel-name=FlashAttentionScore --replay-mode=kernel --warm-up=0 --launch-count=1 --aic-metrics=PipeTimeline --output=/tmp/mha_pipe python fused_pipe_bench.py mha
+msprof op --kernel-name=MhcPost --replay-mode=kernel --warm-up=0 --launch-count=1 --aic-metrics=PipeTimeline --output=/tmp/mhc_pipe python fused_pipe_bench.py mhc_post
+python fused_pipe_build.py --attn-output=/tmp/mha_pipe --mhc-output=/tmp/mhc_pipe
 ```

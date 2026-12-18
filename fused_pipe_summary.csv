@@ -1,0 +1,3 @@
+op,label,task_us,core0_span_us,event_us,sim_pipeline_us,sim_full_stage_us,sim_weighted_us,roofline_us,note
+mha_bhsd,MHA BHSD,11.283,13.777,44.938,13.523,28.299,,4.621,miss=False，单 head/核心组；未模拟融合重叠
+mhc_post,mHC post,121.283,109.111,138.924,143.224,,133.620,120.170,无专用 mHC post 融合模型；代理读写字节量 192.7 MB，加权模型 133.62 µs

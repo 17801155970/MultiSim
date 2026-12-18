@@ -30,7 +30,8 @@ TIME_JS = """
   var node = document.getElementById('trace-payload');
   if(!node) return;
   var TRACE = JSON.parse(node.textContent);
-  var COLORS = {read:'#2563eb',compute:'#f59e0b',mte1:'#7c3aed',mac:'#f59e0b',write:'#059669',barrier:'#94a3b8'};
+  var COLORS = {read:'#2563eb',compute:'#f59e0b',mte1:'#7c3aed',mac:'#f59e0b',write:'#059669',barrier:'#94a3b8',
+    mte2:'#2563eb',cube:'#f59e0b',fixp:'#059669',vector:'#e11d48',mte3:'#0891b2',tail:'#94a3b8'};
   function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
   function niceStep(span){
     var raw = span / 8;
@@ -129,8 +130,8 @@ TIME_JS = """
         ctx.lineTo(gx, AXIS);
         ctx.stroke();
       }
-      panel(TOP1, '实测 · SYS_CNT 时间戳（8 核 × 4 tile，阶段含 barrier）', d.measured);
-      panel(TOP2, '仿真 · MultiSim 事件日历（8 核 × 4 tile）', d.sim);
+      panel(TOP1, d.measured_title || '实测 · SYS_CNT 时间戳（8 核 × 4 tile，阶段含 barrier）', d.measured);
+      panel(TOP2, d.sim_title || '仿真 · MultiSim 事件日历（8 核 × 4 tile）', d.sim);
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -522,6 +523,30 @@ def pipeline_rows():
     return {r['op']: r for r in rows if r['block'] == '1'}
 
 
+def fused_pipe_table(payload):
+    rows = []
+    for key in ('mha_bhsd', 'mhc_post'):
+        r = payload[key]
+        full = r.get('sim_full_stage_us')
+        weighted = r.get('sim_weighted_us')
+        extra = (
+            f'{full:.3f}' if full is not None
+            else f'{weighted:.3f}（加权）' if weighted is not None
+            else ''
+        )
+        rows.append(
+            f'<tr><td>{r["label"]}</td>'
+            f'<td class="num">{r["task_us"]:.3f}</td>'
+            f'<td class="num">{r["measured_core0_span_us"]:.3f}</td>'
+            f'<td class="num">{r["measured_event_us"]:.3f}</td>'
+            f'<td class="num">{r["sim_pipeline_us"]:.3f}</td>'
+            f'<td class="num">{extra}</td>'
+            f'<td class="num">{r["roofline_us"]:.3f}</td>'
+            f'<td class="small">{r["sim_note"]}</td></tr>'
+        )
+    return ''.join(rows)
+
+
 def pipe_bar(values, labels, colors):
     total = sum(v for v in values if v > 0)
     if total <= 0:
@@ -566,6 +591,9 @@ def main():
             c, trace_op, sim_op, trace_groups, ticks_per_us, out, title)
         trace_stats[sim_op] = (meas_avg, sim_avg)
         trace_payloads[trace_op] = payload
+    fused_pipe = json.loads(
+        (ROOT / 'fused_pipe.json').read_text(encoding='utf-8'))
+    trace_payloads.update(fused_pipe)
     trace_json = json.dumps(
         trace_payloads, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     trace_stat_rows = []
@@ -602,6 +630,23 @@ def main():
             '仿真把模型 compute 拆成 MTE1、MAC 和剩余 barrier。每个过程组内 core 0–7 各一行，'
             '每行 4 个 tile。横轴可滚轮缩放。'),
     ])
+
+    fused_figures = '\n'.join([
+        trace_time_figure(
+            'mha_bhsd', 'MHA BHSD 内置融合算子实测与仿真流水',
+            '图 4　MHA BHSD（<code>FlashAttentionScore</code>）：上=msprof op '
+            'PipeTimeline 实测 core0 组，下=MultiSim 单 head 阶段模型。'
+            '实测全核 kernel task 11.283 µs；图中 core0 轨迹跨度 13.777 µs；'
+            '单 head 仿真 13.523 µs。仿真按 QK→softmax→PV 串行，未模拟'
+            '硬件融合 kernel 的跨阶段重叠。'),
+        trace_time_figure(
+            'mhc_post', 'mHC post 内置融合算子实测与仿真流水',
+            '图 5　mHC post（<code>MhcPost</code>）：上=msprof op PipeTimeline '
+            '实测 core0 组；下=MultiSim AIV 代理（56×35 个 swiglu 等效 tile，'
+            '流式/缺页分支）。当前仓库没有 mHC post 专用融合模型，代理的'
+            '读写字节量与实测对齐（192.7 MB vs 189.1 MB），只用于观察流水形状。'),
+    ])
+    fused_table_rows = fused_pipe_table(fused_pipe)
 
     cv_summary = read_csv('cv_summary.csv')
     cv_raw = read_csv('cv_measured.csv')
@@ -928,6 +973,27 @@ a{{color:#0f766e}}
 {''.join(trace_stat_rows)}
 </table>
 <p class="small">层级对应：AIV read = MTE2（GM/NoC/UB 侧），compute = Vector（核/执行单元），write = MTE3（UB→GM）；AIC read = MTE2（GM→L1），MTE1 = L1→L0，MAC = Cube，write = Fixpipe。单位与阶段定义在实测和仿真之间一致；差异主要来自时间戳探针的 barrier 产物、模型对 MTE1/写回的固定开销估计，以及真实流水重叠。</p>
+
+<h3 id="fused-pipe">3.4 内置融合算子 msprof op PipeTimeline 与 MultiSim 仿真</h3>
+<p>2.6 的复杂算子耗时是整次 <code>torch_npu</code> 调用窗口的设备 event 中位数；流水形状需要单独的 kernel 级采集。这里在卡 2 上用 <code>msprof op --aic-metrics=PipeTimeline</code> 对内置融合 kernel 做单 kernel replay（<code>--warm-up=0 --launch-count=1</code>），并从 CANN 的 <code>OpBasicInfo.csv</code> 读取 kernel task duration。MHA BHSD 的 <code>FlashAttentionScore</code> task 为 11.283 µs，mHC post 的 <code>MhcPost</code> task 为 121.283 µs。它们与 2.6 的 event 44.938 / 138.924 µs 不是同一口径：event 覆盖整次算子调用并可能包含其它子 kernel/流开销，<code>msprof op</code> 只 replay 被采集的 kernel，因此表中并列保留三个窗口。</p>
+<p>PipeTimeline 只捕获 6 个 core group（core0–5）；图 4/5 画 core0 组，SCALAR 行省略。AIC/AIV 各自按管线条目画时间条，组内同一行的条目叠在同一时间轴上。core0 轨迹跨度（13.777 / 109.111 µs）也不是全核 task。MHA 的 core0 组含 1 AIC + 2 AIV；mHC post 是 1 个 AIV core group（2 个 vector core）。</p>
+<p>图 4 的仿真用 MultiSim 的 primitive stage 模型，单 head：QK^T 4×<code>bmm128x64x128</code>、softmax 8 个 tile 分到 2 个 AIV、PV 4×<code>bmm128x128x64</code>；阶段间串行拼接，未模拟融合 kernel 的跨阶段重叠。它的 13.523 µs 与实测 core0 跨度 13.777 µs 接近；32-head 全算子 stage 模型为 28.299 µs，仍明显高于 11.283 µs 的 kernel task。</p>
+<p>mHC post 当前没有专用 MultiSim 融合模型。图 5 的仿真用 56×35 个 swiglu 等效 AIV tile 作为代理；读写字节量 192.7 MB 与 mHC post 的 189.1 MB 同一量级。mHC post 的 189 MB 工作集远大于 L2，因此取缺页分支；加权模型为 133.620 µs，缺页分支 + 完成尾为 143.224 µs，实测 kernel task 为 121.283 µs。该代理只用于观察 AIV 流水形状，不能当作 mHC post 的精确算子模型。</p>
+<div class="tracelegend">
+  <span><i class="sw" style="background:#2563eb"></i>MTE2 / 读</span>
+  <span><i class="sw" style="background:#7c3aed"></i>MTE1</span>
+  <span><i class="sw" style="background:#f59e0b"></i>CUBE / MAC</span>
+  <span><i class="sw" style="background:#059669"></i>Fixpipe / 写</span>
+  <span><i class="sw" style="background:#e11d48"></i>Vector</span>
+  <span><i class="sw" style="background:#0891b2"></i>MTE3 / 写</span>
+  <span><i class="sw" style="background:#94a3b8"></i>模型完成尾</span>
+</div>
+{fused_figures}
+<table><tr><th>算子</th><th class="num">实测 kernel task µs</th><th class="num">实测 core0 轨迹 µs</th><th class="num">2.6 event µs</th><th class="num">仿真流水 µs</th><th class="num">仿真全算子/加权 µs</th><th class="num">roofline µs</th><th>说明</th></tr>
+{fused_table_rows}
+</table>
+<p class="small"><b>流水差异：</b>MHA 实测 core0 中 AIC 的 QK/PV（MTE1/CUBE/FIXP）与 AIV 的 Vector/MTE3 在时间上交错，说明融合 kernel 让 AIC/AIV 同窗执行；单 head 仿真严格按 QK→softmax→PV 串行拼接，没有这个重叠，但总量 13.523 µs 与 core0 跨度 13.777 µs 接近。全算子 stage 模型 28.299 µs 高于 kernel task 11.283 µs，说明它把每个 primitive 的 launch 和未重叠资源计入，不能作为融合 kernel 的精确预测。mHC post 实测的 MTE2/Vector/MTE3 在整个 core0 窗口交错，MTE3 被切成大量短条；AIV 代理是规则的 35-tile 读写/计算节奏，并在末尾出现约 143.2 µs 的模型完成尾，缺少 4×4 混合和更细的标量/DMA 结构，所以只能比较“都在跑什么流水”，不能比较逐周期形态。</p>
+<p class="small">“仿真流水”取图中 core0 /core-group 切片的模型时间；“仿真全算子/加权”对 MHA 取 28-core/56-AIV 的 QK+softmax+PV stage 合计，对 mHC post 取 56×35 代理的加权模型。仿真当前没有融合 kernel 的指令级调度或 AIC/AIV 跨核重叠模型；MHA 的单 head 切片与实测 core0 接近，不能替代全算子精度结论，mHC post 的代理也仅用于读取流量与 AIV 流水形状。</p>
 </section>
 
 <section id="cv">

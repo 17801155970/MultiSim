@@ -302,3 +302,31 @@ class Features(unittest.TestCase):
             self.assertGreater(float(row['measured_over_roofline']), 0)
             self.assertEqual(int(row['flops']), complex_model.CASES[name]['flops'])
             self.assertEqual(int(row['bytes']), complex_model.CASES[name]['bytes'])
+
+    def test_fused_pipe(self):
+        data = json.loads((ROOT / 'fused_pipe.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(data), {'mha_bhsd', 'mhc_post'})
+        self.assertAlmostEqual(data['mha_bhsd']['task_us'], 11.283, places=3)
+        self.assertAlmostEqual(data['mhc_post']['task_us'], 121.283, places=3)
+        self.assertAlmostEqual(data['mha_bhsd']['sim_pipeline_us'], 13.523, places=3)
+        self.assertAlmostEqual(data['mhc_post']['sim_pipeline_us'], 143.224, places=3)
+        for key, n_groups in (('mha_bhsd', 6), ('mhc_post', 3)):
+            item = data[key]
+            self.assertGreater(item['max_us'], item['task_us'])
+            self.assertEqual(len(item['measured']), n_groups)
+            self.assertTrue(all(g['rows'] for g in item['measured']))
+            self.assertTrue(any(
+                bar for g in item['measured'] for row in g['rows']
+                for bar in row['bars']
+            ))
+            self.assertTrue(any(
+                bar for g in item['sim'] for row in g['rows']
+                for bar in row['bars']
+            ))
+        self.assertEqual(len(data['mhc_post']['sim']), 4)
+        with (ROOT / 'fused_pipe_summary.csv').open(newline='', encoding='utf-8') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r['op'] for r in rows}, {'mha_bhsd', 'mhc_post'})
+        self.assertTrue((ROOT / 'fused_pipe_attn_trace.json.gz').exists())
+        self.assertTrue((ROOT / 'fused_pipe_mhc_trace.json.gz').exists())
