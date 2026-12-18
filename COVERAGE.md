@@ -47,7 +47,7 @@
 
 CV 融合部分见 `cv_probe_kernel.cpp`、`cv_probe_host.cpp` 与 `build_cv.sh`：5 个 `KERNEL_TYPE_MIX_AIC_1_2` 单 kernel 算子（mm+add / mm+relu / mm+sigmoid / mm+tanh / mm+silu），AIC 先把 GEMM 写到 GM 临时区，再经 `CrossCoreSetFlag/WaitFlag` 交给两个 AIV 激活；1/8/28 blocks、4 tiles、首末 block 与 CPU LUT 参考一致。报告第 4 节给出实测和 AIC/AIV 分段模型；流水图支持滚轮缩放、拖动平移与重置。原始数据是 `cv_measured.csv` / `cv_validation.csv`，汇总为 `cv_summary.csv`。
 
-复杂算子补充见 `complex_measure.py` / `complex_model.py` / `complex_analyze.py`：在 950PR 卡 2 上用 `torch_npu` 测量 MHA BHSD、GQA forward、mHC pre/post、mHC Sinkhorn、split-K GEMM 和 SwiGLU MLP（前六项对准参考 GTSim 的 case 形状，SwiGLU MLP 为同类补充），共 7 个配置、147 条样本。由于现有 128×128×64 单块 AIC 模型缺少跨 tile 的 A/B 复用，不能直接逐块外推大 GEMM；报告第 2.6 节给出实测中位数和基于 950PR 峰值算力/带宽的 roofline 下界（378.5 TFLOP/s、1600 GB/s、2 µs launch），并明确它不计入简单算子的 SoC MAPE。复杂算子的细粒度 tile-reuse 仿真仍是后续工作。
+复杂算子补充见 `complex_measure.py` / `complex_model.py` / `complex_analyze.py`：在 950PR 卡 2 上用 `torch_npu` 测量 MHA BHSD/BSHD/inference、GQA forward/decode、Attention Sink（含 128-key window）、mHC pre/post/Sinkhorn、routed MoE、split-K GEMM 和 SwiGLU MLP（多数对准参考 GTSim 的 case 形状，SwiGLU MLP 为同类补充），共 13 个配置、273 条样本。由于现有 128×128×64 单块 AIC 模型缺少跨 tile 的 A/B 复用，不能直接逐块外推大 GEMM；报告第 2.6 节给出实测中位数和基于 950PR 峰值算力/带宽的 roofline 下界（378.5 TFLOP/s、1600 GB/s、2 µs launch），并明确它不计入简单算子的 SoC MAPE。GTSim 主分支（2dc569a）没有 AscendC 实现，只有 PPU/H100 的 TileLang TIR/模拟器；950PR 侧使用 CANN 内置 AscendC 算子。复杂算子的细粒度 tile-reuse 仿真仍是后续工作。
 
 [graphs.py](graphs.py) 用 NumPy 比较分块 Attention、FlashAttention 风格在线归一化、门控 MLP、Top-1 MoE 和带交叉注意力的 Transformer 子层与参考实现。固定种子、FP64、128 行查询和 256 行键值，另含尾块。最大绝对差低于 4.0e-15。[结果](graph_checks.csv) 中的时延是等效阶段成本相加，不含完整融合、格式转换和路由通信。这些图没有在 NPU 上执行，不计入设备误差。尚未覆盖任意计算图、真实物理 NoC 计数器、多卡互联和融合内核的逐指令执行。
 

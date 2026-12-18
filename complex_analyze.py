@@ -11,7 +11,7 @@ from complex_model import CASES, roofline
 def main():
     config = json.loads(Path("pr9579.json").read_text())
     samples = {}
-    for row in csv.DictReader(open("complex_measured.csv", newline="")):
+    for row in csv.DictReader(open("complex_measured.csv", newline="", encoding="utf-8")):
         samples.setdefault(row["op"], []).append(float(row["us"]))
 
     rows = []
@@ -43,7 +43,7 @@ def main():
             "bytes_note": meta["bytes_note"],
         })
 
-    with open("complex_summary.csv", "w", newline="") as f:
+    with open("complex_summary.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)

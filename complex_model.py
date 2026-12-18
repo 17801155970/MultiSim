@@ -20,6 +20,28 @@ CASES = {
         "flops_note": "QK^T + PV",
         "bytes_note": "Q/K/V/O minimum",
     },
+    "mha_bshd": {
+        "label": "MHA BSHD",
+        "shape": "B=1, H=32, S=256, D=128",
+        "reference_case": "MHA BSHD",
+        "flops": 4 * 1 * 32 * 256 * 256 * 128,
+        "bytes": 2 * 1 * 32 * (256 + 2 * 256 + 256) * 128,
+        "flops_note": "QK^T + PV",
+        "bytes_note": "Q/K/V/O minimum",
+    },
+    "mha_inference": {
+        "label": "MHA inference",
+        "shape": "B=1, H=32, Q=128, KV=2048, D=128",
+        "reference_case": "MHA inference PPU",
+        "flops": 4 * 1 * 32 * 128 * 2048 * 128,
+        "bytes": 2 * (
+            1 * 32 * 128 * 128
+            + 2 * 1 * 32 * 2048 * 128
+            + 1 * 32 * 128 * 128
+        ),
+        "flops_note": "QK^T + PV; reference also has split/combine",
+        "bytes_note": "Q/K/V/O minimum",
+    },
     "gqa_fwd_bshd": {
         "label": "GQA forward",
         "shape": "B=1, Hq=16, Hkv=1, S=1024, D=128",
@@ -29,6 +51,37 @@ CASES = {
             16 * 1024 * 128 + 2 * 1 * 1024 * 128 + 16 * 1024 * 128
         ),
         "flops_note": "QK^T + PV",
+        "bytes_note": "Q/K/V/O minimum",
+    },
+    "gqa_decode": {
+        "label": "GQA decode",
+        "shape": "B=1, Hq=32, Hkv=8, Q=1, KV=8192, D=128",
+        "reference_case": "gqa decode ppu",
+        "flops": 4 * 1 * 32 * 1 * 8192 * 128,
+        "bytes": 2 * (
+            1 * 32 * 1 * 128
+            + 2 * 1 * 8 * 8192 * 128
+            + 1 * 32 * 1 * 128
+        ),
+        "flops_note": "QK^T + PV",
+        "bytes_note": "Q/K/V/O minimum",
+    },
+    "attn_sink": {
+        "label": "Attention Sink",
+        "shape": "B=1, H=32, Q=256, KV=256, D=128, causal=true",
+        "reference_case": "Attention Sink forward",
+        "flops": 4 * 1 * 32 * (256 * 257 // 2) * 128,
+        "bytes": 2 * 1 * 32 * (256 + 2 * 256 + 256) * 128,
+        "flops_note": "causal QK^T + PV valid pairs; sink logit is one extra softmax column",
+        "bytes_note": "Q/K/V/O minimum",
+    },
+    "attn_sink_window": {
+        "label": "Attention Sink · window 128",
+        "shape": "B=1, H=32, Q=256, KV=256, D=128, window=128",
+        "reference_case": "Attention Sink forward · window 128",
+        "flops": 4 * 1 * 32 * (128 * 129 // 2 + 128 * 128) * 128,
+        "bytes": 2 * 1 * 32 * (256 + 2 * 256 + 256) * 128,
+        "flops_note": "causal 128-key-window valid pairs",
         "bytes_note": "Q/K/V/O minimum",
     },
     "mhc_pre": {
@@ -72,6 +125,20 @@ CASES = {
         "bytes": 10 * 4 * 2048 * 16,
         "flops_note": "row/column normalisation",
         "bytes_note": "10 iterations",
+    },
+    "routed_moe": {
+        "label": "routed MoE",
+        "shape": "tokens=1024, H=1024, expert=256, experts=8, topk=4 (pre-routed 8×512)",
+        "reference_case": "routed MoE",
+        "flops": 3 * 2 * 4096 * 1024 * 256,
+        "bytes": (
+            2 * 4096 * 1024
+            + 3 * 2 * 8 * 1024 * 256
+            + 2 * 4096 * 256
+            + 2 * 4096 * 1024
+        ),
+        "flops_note": "gate + up + down for 4096 routed rows",
+        "bytes_note": "x + expert weights + one intermediate + output",
     },
     "splitk_gemm": {
         "label": "split-K GEMM",

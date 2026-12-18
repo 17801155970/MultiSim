@@ -27,11 +27,13 @@ def measure(fn):
         end.record()
         torch.npu.synchronize()
         out.append(start.elapsed_time(end) * 1000.0)
-    if isinstance(result, tuple):
-        tensor = result[0]
-    else:
-        tensor = result
-    finite = bool(torch.isfinite(tensor).all().item())
+    def finite_tree(value):
+        if isinstance(value, (tuple, list)):
+            return all(finite_tree(item) for item in value)
+        if isinstance(value, torch.Tensor):
+            return bool(torch.isfinite(value).all().item())
+        return True
+    finite = finite_tree(result)
     return out, finite
 
 
@@ -56,6 +58,24 @@ def main():
         q_t, k_t, v_t, h, "BNSD", scale=1.0 / math.sqrt(d), keep_prob=1.0))
     add("mha_bhsd", f"B=1,H={h},Q={q},KV={kv},D={d}", samples, finite)
 
+    # MHA BSHD: reference case example_mha_fwd_bshd.
+    h, seq, d = 32, 256, 128
+    q_b = torch.randn(1, seq, h, d, dtype=torch.float16, device=DEVICE)
+    k_b = torch.randn_like(q_b)
+    v_b = torch.randn_like(q_b)
+    samples, finite = measure(lambda: torch_npu.npu_fusion_attention(
+        q_b, k_b, v_b, h, "BSND", scale=1.0 / math.sqrt(d), keep_prob=1.0))
+    add("mha_bshd", f"B=1,H={h},S={seq},D={d}", samples, finite)
+
+    # MHA inference: reference case MHA inference PPU.
+    h, q, kv, d = 32, 128, 2048, 128
+    q_i = torch.randn(1, h, q, d, dtype=torch.float16, device=DEVICE)
+    k_i = torch.randn(1, h, kv, d, dtype=torch.float16, device=DEVICE)
+    v_i = torch.randn(1, h, kv, d, dtype=torch.float16, device=DEVICE)
+    samples, finite = measure(lambda: torch_npu.npu_fusion_attention(
+        q_i, k_i, v_i, h, "BNSD", scale=1.0 / math.sqrt(d), keep_prob=1.0))
+    add("mha_inference", f"B=1,H={h},Q={q},KV={kv},D={d}", samples, finite)
+
     # GQA forward BSHD: reference case example_gqa_fwd_bshd.
     hq, hkv, seq, d = 16, 1, 1024, 128
     q_g = torch.randn(1, seq, hq, d, dtype=torch.float16, device=DEVICE)
@@ -64,6 +84,35 @@ def main():
     samples, finite = measure(lambda: torch_npu.npu_fusion_attention(
         q_g, k_g, v_g, hq, "BSND", scale=1.0 / math.sqrt(d), keep_prob=1.0))
     add("gqa_fwd_bshd", f"B=1,Hq={hq},Hkv={hkv},S={seq},D={d}", samples, finite)
+
+    # GQA decode: reference case gqa decode ppu.
+    hq, hkv, q, kv, d = 32, 8, 1, 8192, 128
+    q_d = torch.randn(1, hq, q, d, dtype=torch.float16, device=DEVICE)
+    k_d = torch.randn(1, hkv, kv, d, dtype=torch.float16, device=DEVICE)
+    v_d = torch.randn(1, hkv, kv, d, dtype=torch.float16, device=DEVICE)
+    samples, finite = measure(lambda: torch_npu.npu_fusion_attention(
+        q_d, k_d, v_d, hq, "BNSD", scale=1.0 / math.sqrt(d), keep_prob=1.0))
+    add("gqa_decode", f"B=1,Hq={hq},Hkv={hkv},Q={q},KV={kv},D={d}", samples, finite)
+
+    # Attention Sink forward (causal, with and without a 128-key window).
+    h, seq, d = 32, 256, 128
+    q_s = torch.randn(1, h, seq, d, dtype=torch.float16, device=DEVICE)
+    k_s = torch.randn_like(q_s)
+    v_s = torch.randn_like(q_s)
+    sink = torch.linspace(-0.2, 0.2, steps=h, dtype=torch.float32, device=DEVICE)
+    causal = torch.triu(torch.ones(seq, seq, dtype=torch.bool, device=DEVICE), 1)
+    samples, finite = measure(lambda: torch_npu.npu_fusion_attention(
+        q_s, k_s, v_s, h, "BNSD", sink=sink, atten_mask=causal,
+        scale=1.0 / math.sqrt(d), keep_prob=1.0))
+    add("attn_sink", f"B=1,H={h},Q={seq},KV={seq},D={d},causal=true", samples, finite)
+    idx = torch.arange(seq, device=DEVICE)
+    window = (idx[None, :] <= idx[:, None]) & (idx[None, :] >= idx[:, None] - 127)
+    wmask = ~window
+    samples, finite = measure(lambda: torch_npu.npu_fusion_attention(
+        q_s, k_s, v_s, h, "BNSD", sink=sink, atten_mask=wmask,
+        scale=1.0 / math.sqrt(d), keep_prob=1.0))
+    add("attn_sink_window", f"B=1,H={h},Q={seq},KV={seq},D={d},causal=true,window=128",
+        samples, finite)
 
     # mHC pre: reference case example_mhc_pre.
     tokens, hidden, hc = 2048, 4096, 4
@@ -92,6 +141,28 @@ def main():
         x_s, eps=1e-6, num_iters=10, out_flag=0))
     add("mhc_sinkhorn", f"T={tokens},hc={hc},iters=10", samples, finite)
 
+    # Routed MoE: reference case routed MoE, pre-routed balanced groups.
+    groups, rows_per_group, hidden, expert = 8, 512, 1024, 256
+    x_e = [torch.randn(rows_per_group, hidden, dtype=torch.float16, device=DEVICE) * 0.02
+           for _ in range(groups)]
+    wg = [torch.randn(hidden, expert, dtype=torch.float16, device=DEVICE) * 0.02
+          for _ in range(groups)]
+    wu = [torch.randn(hidden, expert, dtype=torch.float16, device=DEVICE) * 0.02
+          for _ in range(groups)]
+    wd = [torch.randn(expert, hidden, dtype=torch.float16, device=DEVICE) * 0.02
+          for _ in range(groups)]
+    moe_weights = [torch.rand(rows_per_group, dtype=torch.float16, device=DEVICE)
+                   for _ in range(groups)]
+    def routed_moe():
+        gate = torch_npu.npu_grouped_matmul(x_e, wg, group_type=-1)
+        up = torch_npu.npu_grouped_matmul(x_e, wu, group_type=-1)
+        hidden_act = [torch.sigmoid(g) * g * u for g, u in zip(gate, up)]
+        out = torch_npu.npu_grouped_matmul(hidden_act, wd, group_type=-1)
+        return [o * w.unsqueeze(1) for o, w in zip(out, moe_weights)]
+    samples, finite = measure(routed_moe)
+    add("routed_moe", f"tokens=1024,H=1024,expert=256,experts=8,topk=4,pre-routed={groups}×{rows_per_group}",
+        samples, finite)
+
     # Split-K GEMM: reference shape M=N=K=4096, split_k=4.
     size, split_k = 4096, 4
     k_part = size // split_k
@@ -119,7 +190,7 @@ def main():
     samples, finite = measure(mlp)
     add("swiglu_mlp", f"T={tokens},H={hidden},I={inter}", samples, finite)
 
-    with open("complex_measured.csv", "w", newline="") as f:
+    with open("complex_measured.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=["op", "shape", "sample", "us"])
         writer.writeheader()
         writer.writerows(rows)
